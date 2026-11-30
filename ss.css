@@ -340,3 +340,10 @@ html.no-anim *, html.no-anim *::before, html.no-anim *::after { animation: none 
 .stage.slim .dep2 .pill { min-width: 54px; font-size: 16px; padding: 4px 3px 3px; }
 .stage.slim .dep2 .ph img { width: 28px; height: 28px; }
 .stage.slim .dep2 .dp { font-size: 14px; }
+.nb.re { background: var(--navy) !important; }
+.nb.rep { background: var(--gold-dk) !important; }
+.gone.in b { background: var(--green); }
+.gone { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.strips { position: absolute; left: 12px; right: 12px; display: flex; flex-direction: column; gap: 12px; }
+.strips .gone { position: static; flex-wrap: wrap; white-space: normal; row-gap: 6px; }
+.strips .gone span { white-space: nowrap; }

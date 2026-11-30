@@ -96,3 +96,19 @@ anywhere he played 10+ games, then DH. The rotation is the five with the most st
 didn't play for the club last season is badged from the team's transactions (SIGNED / TRADE /
 CLAIMED) with his old club. "Out" lists last season's 200+ PA/BF regulars who are gone, with their
 new club when known. Compare shows the two clubs spot by spot. Roster data refreshes every 10 minutes.
+
+**Reported deals.** MLB lists a signing only once it's official (after the physical), so a deal
+reported last night isn't in the 40-man, transactions, or the free-agent feed yet. With Lineup &
+rotation picked, the control page has a *reported deals* box: search a player and he joins the
+picked team as **AGREED** (or **RE-SIGNED** if he played there last season). Each one drops off by
+itself once he's on that club's official 40-man. Official re-signings are badged **RE-SIGNED**.
+Arrivals who don't land in the nine or the five (relievers, bench) are listed under **Also in**.
+
+**Jeff Passan.** When Passan posts that a deal is done, it goes on the graphic as **AGREED** with no
+typing. X won't let a web page read posts without a paid API key, so this reads the public Bluesky
+mirror of his account (`@jeffpassanbot.bsky.social`: free, no key, posts within minutes of him).
+Only the first sentence of each post is parsed ("[player] and the [team] are in agreement…",
+"…in agreement on a contract with the [team]", "The [team] are signing…"). Extensions drop out
+because the player is already on that club's 40-man. The control page lists his deals for the
+picked team with a link to each post and ✕ to hide one; it rechecks every 5 minutes. If the mirror
+ever stops, hand-add deals in the same box.

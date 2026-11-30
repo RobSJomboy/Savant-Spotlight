@@ -79,6 +79,14 @@
   .cycList label { font-size: 14px; }
   body:not(.cycling) .cycList, body:not(.cycling) #cycHelp { display: none; }
   .opt[hidden], .cmp[hidden] { display: none !important; }
+  .deals { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; }
+  .dealRow { display: flex; gap: 10px; align-items: center; }
+  .dealRow input { flex: 1; max-width: 420px; }
+  .dealRes, .dealList { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dealRes:empty, .dealList:empty { display: none; }
+  .dealList .chip { display: inline-flex; gap: 8px; align-items: center; padding: 4px 6px 4px 10px; border: 1px solid var(--line); border-radius: 4px; font: 600 15px var(--cond); }
+  .dealList .chip.ok { opacity: .55; }
+  .dealList .chip button, .dealRes button { font: 600 14px var(--cond); }
   .cmp { display: inline-flex; gap: 4px; }
   .cmp button { max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
   .cmp button.act { background: var(--gold); color: var(--ink); }
@@ -149,6 +157,15 @@
         <label class="opt" id="t-trail">Past-season arrows <select id="trail"><option value="sel">Picked teams</option><option value="all">All 30 teams</option><option value="none">None</option></select></label>
         <label class="opt" id="t-rost">Show <select id="rost"><option value="both">Hitters + pitchers</option><option value="bat">Hitters</option><option value="pit">Pitchers</option></select></label>
         <span class="help" id="tNoOpts">No options for this graphic.</span>
+        <div class="opt deals" id="t-deals">
+          <span class="k">agreed deals · not official with MLB yet</span>
+          <label><input type="checkbox" id="passan"> Pull deals from Jeff Passan (his posts, via the Bluesky mirror of his X account; checks every 5 min)</label>
+          <div id="passanList" class="dealList"></div>
+          <span class="help">MLB only lists a signing once it's finalized. Passan's deals land here on their own; add anything he hasn't posted below. Each drops off once MLB makes it official.</span>
+          <div class="dealRow"><input type="text" id="dealQ" placeholder="Add a player who agreed with the picked team…" autocomplete="off"><span id="dealTeam" class="help"></span></div>
+          <div id="dealRes" class="dealRes"></div>
+          <div id="dealList" class="dealList"></div>
+        </div>
       </div>
       <div class="bar pOnly" id="optsBar">
         <span class="k">filters</span>
@@ -193,14 +210,14 @@
   // ── state ──
   const DEF = { room: 'tb-savant-' + Math.random().toString(36).slice(2, 7), on: false, id: null, role: 'pit', view: 'overview', year: 'auto', yearUsed: SS.SEASON,
     opts: { side: 'all', loc: 'all', spray: 'all', zm: 'xwoba', stat: 'season' }, compare: false, id2: null, role2: 'pit', year2Used: SS.SEASON, slot: 'A',
-    rot: { on: false, secs: 12, years: false, t0: 0 }, cycle: { on: false, secs: 10, t0: 0, views: { pit: null, bat: null } }, lines: true, bg: 'paper', frame: 'cams', safe: Object.assign({}, SS.SAFE_DEFAULT), guides: true,
+    rot: { on: false, secs: 12, years: false, t0: 0 }, cycle: { on: false, secs: 10, t0: 0, views: { pit: null, bat: null } }, lines: true, bg: 'paper', frame: 'cams', adds: [], passan: true, hide: [], safe: Object.assign({}, SS.SAFE_DEFAULT), guides: true,
     pool: { scope: 'all', role: 'pit', team: '', sort: 'pt' },
     mode: 'players', team: null, team2: null, tslot: 'A', tyear: SS.SEASON, tyear2: 0, tprev: 0, tview: 'tcard', topts: { luck: 'off', qm: 'xwoba', trail: 'sel', rost: 'both' } };
   let S;
   try { S = Object.assign({}, DEF, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch { S = Object.assign({}, DEF); }
   S.opts = Object.assign({}, DEF.opts, S.opts); S.rot = Object.assign({}, DEF.rot, S.rot);
   S.cycle = Object.assign({}, DEF.cycle, S.cycle); S.cycle.views = Object.assign({}, DEF.cycle.views, S.cycle.views);
-  S.topts = Object.assign({}, DEF.topts, S.topts);
+  S.topts = Object.assign({}, DEF.topts, S.topts); if (!Array.isArray(S.adds)) S.adds = []; if (!Array.isArray(S.hide)) S.hide = [];
   const TM = () => S.mode === 'teams';
   const curRole = () => TM() ? 'team' : S.role;
   const vkey = () => TM() ? S.tview : S.view; S.pool = Object.assign({}, DEF.pool, S.pool); S.safe = Object.assign({}, DEF.safe, S.safe);
@@ -229,7 +246,7 @@
 
   const net = (t, c) => { $('net').textContent = t; $('net').className = 'status ' + c; };
   const send = SS.publisher(HUB, () => S.room, net);
-  const wire = () => ({ app: 'ss', seq: Date.now(), on: S.on, id: S.id, role: S.role, view: vkey(), year: S.yearUsed, opts: S.opts, lines: S.lines, bg: S.bg, frame: S.frame, safe: S.safe,
+  const wire = () => ({ app: 'ss', seq: Date.now(), on: S.on, id: S.id, role: S.role, view: vkey(), year: S.yearUsed, opts: S.opts, lines: S.lines, bg: S.bg, frame: S.frame, adds: S.adds, passan: S.passan, hide: S.hide, safe: S.safe,
     compare: S.compare && (TM() ? !!S.team2 : !!S.id2), id2: S.id2, role2: S.role2, year2: S.year2Used, rot: S.rot, cycle: S.cycle,
     mode: S.mode, team: S.team, team2: S.team2, tyear: S.tyear, tyear2: S.tyear2 || S.tyear, tprev: S.tprev || 0, topts: S.topts });
   let pubT = 0;
@@ -418,7 +435,9 @@
     const views = SS.VIEWS.team, v = SS.viewOf('team', S.tview);
     $('views').innerHTML = views.map((x, i) => `<button data-v="${x.key}" class="${x.key === S.tview ? 'act' : ''}"><small>${i + 1}</small>${x.name}</button>`).join('');
     $('t-luck').hidden = !v.luck; $('t-qm').hidden = !v.qm; $('t-trail').hidden = !(v.trail && S.tprev); $('t-rost').hidden = !v.rost;
-    $('tNoOpts').hidden = !!(v.luck || v.qm || v.rost);
+    $('tNoOpts').hidden = !!(v.luck || v.qm || v.rost || v.depth);
+    $('t-deals').hidden = !v.depth;
+    drawDeals(); if (v.depth) drawPassan();
     for (const k of ['luck', 'qm', 'trail', 'rost']) $(k).value = S.topts[k];
     document.body.classList.toggle('cycling', S.cycle.on);
     $('cyc').checked = S.cycle.on; $('cycSecs').value = S.cycle.secs;
@@ -490,6 +509,56 @@
   $('tyear2').onchange = () => { S.tyear2 = +$('tyear2').value; commit(); };
   $('tprev').onchange = () => { S.tprev = +$('tprev').value; commit(); };
   $('qm').innerHTML = Object.entries(SS.QM).map(([k, m]) => `<option value="${k}">${m[0]}</option>`).join('');
+  // ── reported deals (Lineup & rotation) ──
+
+  function abbr(id) { return SS.TEAMS[id]?.[0] || ''; }
+  function drawDeals() {
+    $('dealTeam').textContent = S.team ? `→ ${SS.teamName(S.team, SS.SEASON)}` : 'pick a team first';
+    $('dealQ').disabled = !S.team;
+    $('dealList').innerHTML = S.adds.map((a, i) => `<span class="chip" data-id="${a.id}">${SS.esc(a.name)} → ${abbr(a.team)}<button data-rm="${i}" title="Remove">✕</button></span>`).join('');
+    // anything MLB has made official (he's on that club's 40-man now) comes off the list
+    [...new Set(S.adds.map(a => a.team))].forEach(t => SS.teamDepth(t).then(D => {
+      const on = new Set(D.men.map(m => m.id)), before = S.adds.length;
+      S.adds = S.adds.filter(a => a.team !== t || !on.has(a.id));
+      if (S.adds.length !== before) commit();
+    }).catch(() => {}));
+  }
+  // Passan's deals for the picked team(s): link to the post, ✕ hides one (and ↺ brings it back)
+  let passanTok = 0;
+  function drawPassan() {
+    $('passan').checked = S.passan !== false;
+    const box = $('passanList'), my = ++passanTok, teams = [S.team, S.compare && S.team2].filter(Boolean);
+    if (S.passan === false || !teams.length) { box.innerHTML = ''; return; }
+    Promise.all([SS.passanDeals(), ...teams.map(t => SS.teamDepth(t).catch(() => null))]).then(([all, ...Ds]) => {
+      if (my !== passanTok) return;
+      const mine = all.filter(d => teams.includes(d.team)).sort((a, b) => b.date.localeCompare(a.date));
+      const hid = new Set(S.hide), off = new Set(Ds.flatMap(D => D ? D.men.map(m => m.id) : []));
+      box.innerHTML = mine.length ? mine.map(d => `<span class="chip${hid.has(d.id) || off.has(d.id) ? ' ok' : ''}" title="${SS.esc(d.text)}">PASSAN ${d.date.slice(5, 10).replace('-', '/')} · ${SS.esc(d.name)} → ${abbr(d.team)}${off.has(d.id) ? ' · OFFICIAL ✓' : ''} ` +
+        `<a href="${d.url}" target="_blank" rel="noopener">post</a><button data-hide="${d.id}" title="${hid.has(d.id) ? 'Show again' : 'Hide from the graphic'}">${hid.has(d.id) ? '↺' : '✕'}</button></span>`).join('')
+        : '<span class="help">Passan hasn’t reported a deal for this team since Oct 20.</span>';
+    }).catch(() => { if (my === passanTok) box.innerHTML = '<span class="help">Couldn’t reach Passan’s feed — hand-add below.</span>'; });
+  }
+  $('passan').onchange = () => { S.passan = $('passan').checked; commit(); };
+  $('passanList').onclick = e => {
+    const id = e.target.dataset?.hide; if (id == null) return;
+    S.hide = S.hide.includes(+id) ? S.hide.filter(x => x !== +id) : S.hide.concat(+id); commit();
+  };
+  $('dealList').onclick = e => { const i = e.target.dataset?.rm; if (i == null) return; S.adds.splice(+i, 1); commit(); };
+  let dT = 0, dQ = '';
+  $('dealQ').oninput = () => {
+    const q = $('dealQ').value.trim(); dQ = q; clearTimeout(dT);
+    if (q.length < 3) { $('dealRes').innerHTML = ''; return; }
+    dT = setTimeout(async () => {
+      const r = await SS.search(q); if (dQ !== q) return;
+      $('dealRes').innerHTML = r.slice(0, 8).map(p => `<button data-id="${p.id}" data-n="${SS.esc(p.name)}">${SS.esc(p.name)} · ${SS.esc(p.pos || '')}${p.teamId ? ' · ' + abbr(p.teamId) : p.fa ? ' · FA' : ''}</button>`).join('');
+    }, 300);
+  };
+  $('dealRes').onclick = e => {
+    const b = e.target.closest('button'); if (!b || !S.team) return;
+    const id = +b.dataset.id;
+    S.adds = S.adds.filter(a => a.id !== id).concat({ id, name: b.dataset.n, team: S.team });
+    $('dealQ').value = ''; $('dealRes').innerHTML = ''; commit();
+  };
   for (const k of ['luck', 'qm', 'trail', 'rost']) $(k).onchange = () => { S.topts[k] = $(k).value; commit(); };
   $('bg').onchange = () => { S.bg = $('bg').value; commit(); };
   $('airBtn').onclick = () => { S.on = !S.on; commit(); };
