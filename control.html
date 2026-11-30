@@ -79,6 +79,7 @@
   .cycList label { font-size: 14px; }
   body:not(.cycling) .cycList, body:not(.cycling) #cycHelp { display: none; }
   .opt[hidden], .cmp[hidden] { display: none !important; }
+  .fgLet { display: inline-block; padding: 6px 12px; background: #1f8a3a; color: #fff; font: 700 15px var(--cond); text-decoration: none; border-radius: 4px; white-space: nowrap; cursor: grab; }
   .deals { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; }
   .dealRow { display: flex; gap: 10px; align-items: center; }
   .dealRow input { flex: 1; max-width: 420px; }
@@ -158,6 +159,10 @@
         <label class="opt" id="t-rost">Show <select id="rost"><option value="both">Hitters + pitchers</option><option value="bat">Hitters</option><option value="pit">Pitchers</option></select></label>
         <span class="help" id="tNoOpts">No options for this graphic.</span>
         <div class="opt deals" id="t-deals">
+          <span class="k">who plays · FanGraphs Depth Charts</span>
+          <label><input type="checkbox" id="fgUse"> Use FanGraphs Depth Charts projections for the lineup and rotation</label>
+          <div class="dealRow"><a id="fgLet" class="fgLet" href="#">⚾ Send to Spotlight</a><span class="help">Drag this to your bookmarks bar once. To refresh: open any fangraphs.com page in Chrome, pass the check, click the bookmark.</span></div>
+          <div class="dealRow"><span id="fgStat" class="help"></span><button id="fgRe">Check again</button></div>
           <span class="k">agreed deals · not official with MLB yet</span>
           <label><input type="checkbox" id="passan"> Pull deals from Jeff Passan (his posts, via the Bluesky mirror of his X account; checks every 5 min)</label>
           <div id="passanList" class="dealList"></div>
@@ -210,7 +215,7 @@
   // ── state ──
   const DEF = { room: 'tb-savant-' + Math.random().toString(36).slice(2, 7), on: false, id: null, role: 'pit', view: 'overview', year: 'auto', yearUsed: SS.SEASON,
     opts: { side: 'all', loc: 'all', spray: 'all', zm: 'xwoba', stat: 'season' }, compare: false, id2: null, role2: 'pit', year2Used: SS.SEASON, slot: 'A',
-    rot: { on: false, secs: 12, years: false, t0: 0 }, cycle: { on: false, secs: 10, t0: 0, views: { pit: null, bat: null } }, lines: true, bg: 'paper', frame: 'cams', adds: [], passan: true, hide: [], safe: Object.assign({}, SS.SAFE_DEFAULT), guides: true,
+    rot: { on: false, secs: 12, years: false, t0: 0 }, cycle: { on: false, secs: 10, t0: 0, views: { pit: null, bat: null } }, lines: true, bg: 'paper', frame: 'cams', adds: [], passan: true, hide: [], fg: true, fgT: 0, safe: Object.assign({}, SS.SAFE_DEFAULT), guides: true,
     pool: { scope: 'all', role: 'pit', team: '', sort: 'pt' },
     mode: 'players', team: null, team2: null, tslot: 'A', tyear: SS.SEASON, tyear2: 0, tprev: 0, tview: 'tcard', topts: { luck: 'off', qm: 'xwoba', trail: 'sel', rost: 'both' } };
   let S;
@@ -246,7 +251,7 @@
 
   const net = (t, c) => { $('net').textContent = t; $('net').className = 'status ' + c; };
   const send = SS.publisher(HUB, () => S.room, net);
-  const wire = () => ({ app: 'ss', seq: Date.now(), on: S.on, id: S.id, role: S.role, view: vkey(), year: S.yearUsed, opts: S.opts, lines: S.lines, bg: S.bg, frame: S.frame, adds: S.adds, passan: S.passan, hide: S.hide, safe: S.safe,
+  const wire = () => ({ app: 'ss', seq: Date.now(), on: S.on, id: S.id, role: S.role, view: vkey(), year: S.yearUsed, opts: S.opts, lines: S.lines, bg: S.bg, frame: S.frame, adds: S.adds, passan: S.passan, hide: S.hide, fg: S.fg, fgT: S.fgT, safe: S.safe,
     compare: S.compare && (TM() ? !!S.team2 : !!S.id2), id2: S.id2, role2: S.role2, year2: S.year2Used, rot: S.rot, cycle: S.cycle,
     mode: S.mode, team: S.team, team2: S.team2, tyear: S.tyear, tyear2: S.tyear2 || S.tyear, tprev: S.tprev || 0, topts: S.topts });
   let pubT = 0;
@@ -437,7 +442,7 @@
     $('t-luck').hidden = !v.luck; $('t-qm').hidden = !v.qm; $('t-trail').hidden = !(v.trail && S.tprev); $('t-rost').hidden = !v.rost;
     $('tNoOpts').hidden = !!(v.luck || v.qm || v.rost || v.depth);
     $('t-deals').hidden = !v.depth;
-    drawDeals(); if (v.depth) drawPassan();
+    drawDeals(); if (v.depth) { drawPassan(); fgCheck(false); }
     for (const k of ['luck', 'qm', 'trail', 'rost']) $(k).value = S.topts[k];
     document.body.classList.toggle('cycling', S.cycle.on);
     $('cyc').checked = S.cycle.on; $('cycSecs').value = S.cycle.secs;
@@ -538,6 +543,21 @@
         : '<span class="help">Passan hasn’t reported a deal for this team since Oct 20.</span>';
     }).catch(() => { if (my === passanTok) box.innerHTML = '<span class="help">Couldn’t reach Passan’s feed — hand-add below.</span>'; });
   }
+  // FanGraphs: the bookmarklet posts to the relay; this page notices a new push and stamps S.fgT so OBS re-reads
+  $('fgLet').href = 'javascript:' + SS.FG_BOOKMARKLET;
+  $('fgLet').onclick = e => { e.preventDefault(); alert('Drag this button to your bookmarks bar, then click the bookmark while you’re on fangraphs.com.'); };
+  function fgCheck(force) {
+    $('fgUse').checked = S.fg !== false;
+    SS.fgDepth(force).then(d => {
+      if (!d) { $('fgStat').textContent = 'Nothing sent from FanGraphs yet — using last season’s playing time.'; return; }
+      const w = new Date(d.t);
+      $('fgStat').textContent = `Last sent ${w.toLocaleDateString([], { month: 'numeric', day: 'numeric' })} ${w.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ${Object.keys(d.teams).length} teams`;
+      if (d.t !== S.fgT) { S.fgT = d.t; commit(); }
+    });
+  }
+  $('fgUse').onchange = () => { S.fg = $('fgUse').checked; commit(); };
+  $('fgRe').onclick = () => fgCheck(true);
+  setInterval(() => { if (S.mode === 'teams' && S.tview === 'depth') fgCheck(true); }, 60000);
   $('passan').onchange = () => { S.passan = $('passan').checked; commit(); };
   $('passanList').onclick = e => {
     const id = e.target.dataset?.hide; if (id == null) return;

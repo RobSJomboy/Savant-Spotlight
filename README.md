@@ -112,3 +112,14 @@ Only the first sentence of each post is parsed ("[player] and the [team] are in 
 because the player is already on that club's 40-man. The control page lists his deals for the
 picked team with a link to each post and ✕ to hide one; it rechecks every 5 minutes. If the mirror
 ever stops, hand-add deals in the same box.
+
+**FanGraphs Depth Charts.** When FanGraphs data has been sent, Lineup & rotation uses FanGraphs'
+Depth Charts projections for who plays and how much (lineup by projected PA, rotation by projected
+GS), with FanGraphs' next-season PA / wRC+ / WAR and IP / ERA / WAR beside a last-season Savant
+pill. FanGraphs sits behind a Cloudflare human check, so no page can fetch it on its own. Instead the
+control page has a **⚾ Send to Spotlight** bookmarklet: drag it to the bookmarks bar, open any
+fangraphs.com page in a browser that has passed the check, click it. It reads FanGraphs'
+projections from that tab and posts a ~50KB copy to the relay room `ss-fangraphs`. Every control
+page and OBS display reads it from there, and the control page notices a fresh push within a minute.
+Badges (SIGNED / TRADE / AGREED via Passan / RE-SIGNED) still come from MLB and Passan. Turn
+FanGraphs off on the control page to go back to last season's playing time.

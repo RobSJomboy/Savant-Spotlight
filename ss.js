@@ -1365,12 +1365,69 @@ const SS = (() => {
     return [...hand, ...auto.filter(d => !hide.has(d.id) && !seen.has(d.id))];
   }
 
-  async function depthWithDeals(id, adds) {
+  // ── FanGraphs Depth Charts projections. FanGraphs sits behind a Cloudflare human check, so no page can fetch it;
+  // the "Send to Spotlight" bookmarklet runs on fangraphs.com in a browser that passed the check and posts a
+  // compact copy to the relay room ss-fangraphs, which every control page and display reads back. ──
+  const FG_ROOM = 'ss-fangraphs';
+  const FG_TEAM = { ARI: 109, ATH: 133, ATL: 144, BAL: 110, BOS: 111, CHC: 112, CHW: 145, CIN: 113, CLE: 114, COL: 115, DET: 116, HOU: 117, KCR: 118, LAA: 108,
+    LAD: 119, MIA: 146, MIL: 158, MIN: 142, NYM: 121, NYY: 147, PHI: 143, PIT: 134, SDP: 135, SEA: 136, SFG: 137, STL: 138, TBR: 139, TEX: 140, TOR: 141, WSN: 120 };
+  let FGD = null;
+  function fgDepth(force) {
+    if (FGD && !force && Date.now() - FGD.t < 300000) return FGD.p;
+    const p = getJSON(`${HUB_DEFAULT}/r/${FG_ROOM}`).then(d => {
+      if (!d || d.app !== 'ss-fg' || !d.teams) return null;
+      const teams = {};
+      for (const k in d.teams) if (FG_TEAM[k]) teams[FG_TEAM[k]] = d.teams[k];
+      return { t: d.t, type: d.type, teams };
+    }).catch(() => null);
+    FGD = { t: Date.now(), p };
+    return p;
+  }
+  // the bookmarklet, as source: run on fangraphs.com, posts {app:'ss-fg', t, teams:{SDP:{b:[[mlbam,name,pos,PA,wRC+,WAR]], p:[[mlbam,name,GS,IP,ERA,WAR,SV]]}}}
+  const FG_BOOKMARKLET = `(async()=>{try{if(!/fangraphs\\.com$/.test(location.hostname))throw new Error('open any fangraphs.com page first');` +
+    `const g=s=>fetch('/api/projections?pos=all&stats='+s+'&type=fangraphsdc&team=0&lg=all&players=0').then(r=>{if(!r.ok)throw new Error('FanGraphs said '+r.status+' (reload fangraphs.com and pass the check)');return r.json()});` +
+    `const [b,p]=await Promise.all([g('bat'),g('pit')]);const T={},t=x=>T[x]||(T[x]={b:[],p:[]}),n=(v,d)=>+(+v||0).toFixed(d);` +
+    `b.forEach(r=>{if(r.Team&&r.xMLBAMID&&r.PA>=20)t(r.Team).b.push([r.xMLBAMID,r.PlayerName,r.minpos||'',Math.round(r.PA),Math.round(r['wRC+']||0),n(r.WAR,1)])});` +
+    `p.forEach(r=>{if(r.Team&&r.xMLBAMID&&r.IP>=5)t(r.Team).p.push([r.xMLBAMID,r.PlayerName,n(r.GS,1),Math.round(r.IP),n(r.ERA,2),n(r.WAR,1),Math.round(r.SV||0)])});` +
+    `const body=JSON.stringify({app:'ss-fg',t:Date.now(),type:'fangraphsdc',teams:T});` +
+    `const r=await fetch('${HUB_DEFAULT}/r/${FG_ROOM}',{method:'POST',body});if(!r.ok)throw new Error('relay said '+r.status);` +
+    `alert('Sent FanGraphs Depth Charts to Savant Spotlight: '+b.length+' hitters, '+p.length+' pitchers.')}catch(e){alert('Savant Spotlight: '+e.message)}})()`;
+
+  // the control page stamps S.fgT when a new push lands, so the display re-reads instead of waiting out its cache
+  function fgFor(S) {
+    if (S.fg === false) return Promise.resolve(null);
+    return fgDepth().then(d => d && S.fgT && d.t < S.fgT ? fgDepth(true) : d);
+  }
+  async function depthWithDeals(id, adds, fg) {
     const D = await teamDepth(id);
     const on = new Set(D.men.map(m => m.id));
     const mine = (adds || []).filter(a => a.team === id && !on.has(a.id));
     const extra = (await Promise.all(mine.map(a => reportedMan(a.id, id).then(m => m && Object.assign(m, { src: a.src }))))).filter(Boolean);
-    return Object.assign({}, D, { men: [...D.men, ...extra], adds: adds || [] });
+    const base = Object.assign({}, D, { men: [...D.men, ...extra], adds: adds || [] });
+    const F = fg?.teams?.[id];
+    if (!F) return base;
+    // FanGraphs decides who plays and how much; the 40-man / deals still say who's new and how he got here
+    const known = {}; base.men.forEach(m => { known[m.id] = m; });
+    const ensureMan = async (pid, want) => {
+      if (known[pid]) return known[pid];
+      if (!want) return null;
+      const m = await reportedMan(pid, id).catch(() => null); if (!m) return null;
+      // not on the 40-man and no deal on file: he's new only if he played somewhere else last season
+      const m2 = Object.assign({}, m, { how: null, re: false, rep: false, src: null, from: null });
+      const fa = DB.players[pid]?.fa;
+      if (m2.teams[id]) { if (fa && fa.from === id) { m2.how = 'RE-SIGNED'; m2.re = true; } }
+      else if (m2.played) { const prev = Object.entries(m2.teams).sort((a, b) => b[1] - a[1])[0]; m2.how = 'NEW'; m2.from = prev ? +prev[0] : null; }
+      return m2;
+    };
+    const bats = await Promise.all(F.b.map(async ([pid, name, pos, pa, wrc, war]) => {
+      const m = await ensureMan(pid, pa >= 100);
+      return Object.assign({}, m || { id: pid, name, pos: '', fld: {}, teams: {}, played: false }, { pit: false, pa, gs: 0, outs: 0, pos: m?.pos && !m.pit ? m.pos : pos, fg: { pa, wrc, war } });
+    }));
+    const arms = await Promise.all(F.p.map(async ([pid, name, gs, ip, era, war, sv]) => {
+      const m = await ensureMan(pid, gs >= 3 || sv >= 5);
+      return Object.assign({}, m || { id: pid, name, pos: 'P', fld: {}, teams: {}, played: false }, { pit: true, pa: 0, gs, outs: ip * 3, fg: { ip, era, war, sv } });
+    }));
+    return Object.assign({}, base, { men: [...bats, ...arms], fgT: fg.t, fgIds: new Set([...F.b, ...F.p].map(r => r[0])) });
   }
   // starters by position: most playing time first, each into his own spot, then any spot he played 10+ games, then DH
   const LINEUP = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
@@ -1608,7 +1665,7 @@ const SS = (() => {
       return '';
     };
     const gone = R ? [...R.bat.map(p => ({ ...p, k: 'bat' })), ...R.pit.map(p => ({ ...p, k: 'pit' }))]
-      .filter(p => !on.has(p.id) && (p.pa || 0) >= 200).sort((a, b) => b.pa - a.pa).slice(0, narrow ? 3 : 6) : [];
+      .filter(p => !on.has(p.id) && !(D.fgIds && D.fgIds.has(p.id)) && (p.pa || 0) >= 200).sort((a, b) => b.pa - a.pa).slice(0, narrow ? 3 : 6) : [];
     const nb = m => m?.how ? `<small><em class="nb${m.re ? ' re' : m.rep ? ' rep' : ''}">${m.how}</em>${m.from ? `<img class="was" src="${logo(m.from)}" alt="">${TEAMS[m.from] ? `FROM ${TEAMS[m.from][0]}` : ''}` : ''}</small>` : '';
     const nm = (m, short) => esc(short ? m.name.replace(/^(\S)\S*\s+/, '$1. ') : m.name);
     const pill = (v, pool, low, fmt) => { const p = v == null ? null : rankPct(pool, v, low); return `<span class="pill" style="background:${p == null ? '#8996a3' : pctColor(p)}">${v == null ? '—' : fmt(v)}</span>`; };
@@ -1626,18 +1683,25 @@ const SS = (() => {
     const row = (i, lab, m, cells, short) => m ? `<div class="pos${m.how ? ' nw' : ''}" style="--i:${i}">${lab}</div><div class="ph${m.how ? ' nw' : ''}" style="--i:${i}"><img src="${headshot(m.id, 90)}" alt=""></div>` +
       `<div class="pn2${m.how ? ' nw' : ''}"><span>${nm(m, short ?? c.W < 700)}</span>${nb(m)}</div>` + cells.map((x, j) => `<div class="${m.how ? 'nw' : ''}${j ? ' dim' : ''}">${x}</div>`).join('')
       : `<div class="pos">${lab}</div><div></div><div class="pn2 dim">OPEN</div><div></div>${'<div></div>'.repeat(3)}`;
-    const bRows = LU.map((s, i) => { const v = s.m ? bv(s.m) : {}; return row(i, s.at, s.m, [pill(v.xwoba, poolB, false, f3), f0(v.pa ?? s.m?.pa), v.home_run ?? '—', ops(v)]); }).join('');
-    const pRows = RO.map((m, i) => { const v = pv(m); return row(i + 9, 'SP' + (i + 1), m, [pill(v.xera, poolP, true, x => x.toFixed(2)), v.p_formatted_ip ?? f1(m.outs / 3), v.p_era != null ? (+v.p_era).toFixed(2) : '—', v.k_percent != null ? f1(v.k_percent) + '%' : '—'], true); }).join('');
-    const bHead = ['xwOBA', 'PA', 'HR', 'OPS'], pHead = ['xERA', 'IP', 'ERA', 'K%'];
-    const lu = block('PROJECTED LINEUP', bHead, bRows, bTmpl.replace('80px repeat(3', '80px repeat(3'), rhB);
-    const ro = block('ROTATION', pHead, pRows, pTmpl, rhP);
+    const FG = !!D.fgT, yy = `'${String(SEASON).slice(2)}`, py = `'${String(SEASON + 1).slice(2)}`;
+    const bRows = LU.map((s, i) => { const v = s.m ? bv(s.m) : {}, g = s.m?.fg;
+      return row(i, s.at, s.m, FG ? [pill(v.xwoba, poolB, false, f3), g ? f0(g.pa) : '—', g ? g.wrc : '—', g ? g.war.toFixed(1) : '—'] : [pill(v.xwoba, poolB, false, f3), f0(v.pa ?? s.m?.pa), v.home_run ?? '—', ops(v)]); }).join('');
+    const pRows = RO.map((m, i) => { const v = pv(m), g = m.fg;
+      return row(i + 9, 'SP' + (i + 1), m, FG ? [pill(v.xera, poolP, true, x => x.toFixed(2)), g ? f0(g.ip) : '—', g ? g.era.toFixed(2) : '—', g ? g.war.toFixed(1) : '—']
+        : [pill(v.xera, poolP, true, x => x.toFixed(2)), v.p_formatted_ip ?? f1(m.outs / 3), v.p_era != null ? (+v.p_era).toFixed(2) : '—', v.k_percent != null ? f1(v.k_percent) + '%' : '—'], true); }).join('');
+    const bHead = FG ? [`${yy} xwOBA`, `${py} PA`, `${py} wRC+`, `${py} WAR`] : ['xwOBA', 'PA', 'HR', 'OPS'];
+    const pHead = FG ? [`${yy} xERA`, `${py} IP`, `${py} ERA`, `${py} WAR`] : ['xERA', 'IP', 'ERA', 'K%'];
+    const lu = block(FG ? 'FANGRAPHS PROJECTED LINEUP' : 'PROJECTED LINEUP', bHead, bRows, bTmpl.replace('80px repeat(3', '80px repeat(3'), rhB);
+    const ro = block(FG ? 'PROJECTED ROTATION' : 'ROTATION', pHead, pRows, pTmpl, rhP);
     const shown = new Set([...LU.map(s => s.m?.id), ...RO.map(m => m.id)]);
     const extraIn = D.men.filter(m => m.how && !shown.has(m.id)).sort((a, b) => (b.pa + b.outs) - (a.pa + a.outs)).slice(0, narrow ? 2 : 5);
     const ins = extraIn.length ? `<div class="gone in"><b>ALSO IN</b>${extraIn.map(m => `<span>${esc(m.name.replace(/^(\S)\S*\s+/, '$1. '))}<i>${esc(m.pit ? (m.pos === 'P' ? 'RP' : m.pos) : m.pos)} · ${m.how}</i></span>`).join('')}</div>` : '';
     const outs = gone.length ? `<div class="gone"><b>OUT</b>${gone.map(p => `<span>${esc(p.name.replace(/^(\S)\S*\s+/, '$1. '))}${outTag(p.id) ? `<i>→ ${outTag(p.id)}</i>` : ''}</span>`).join('')}</div>` : '';
     const anyRep = D.men.some(m => m.rep);
     const anyP = D.men.some(m => m.src === 'passan');
-    const note = `<div class="estnote">40-man as of ${D.asOf.slice(5).replace('-', '/')}${anyRep ? (anyP ? ' · agreed = per Jeff Passan, not official yet' : ' · agreed = reported, not official yet') : ''} · ${SEASON} stats · lineup = most ${SEASON} playing time at each spot</div>`;
+    const fgWhen = FG ? new Date(D.fgT) : null;
+    const note = FG ? `<div class="estnote">Playing time: FanGraphs Depth Charts ${fgWhen.getMonth() + 1}/${fgWhen.getDate()}${anyRep ? (anyP ? ' · agreed = per Jeff Passan' : ' · agreed = reported') : ''} · pill = ${SEASON} Savant xwOBA / xERA, MLB percentile</div>`
+      : `<div class="estnote">40-man as of ${D.asOf.slice(5).replace('-', '/')}${anyRep ? (anyP ? ' · agreed = per Jeff Passan, not official yet' : ' · agreed = reported, not official yet') : ''} · ${SEASON} stats · lineup = most ${SEASON} playing time at each spot</div>`;
     if (narrow) {
       const hB = 30 + 9 * rhB, hP = 30 + 5 * rhP;
       return `<div class="sub" style="left:0;right:0;top:0;bottom:auto;height:${hB + 8}px">${lu}</div>` +
@@ -1897,10 +1961,10 @@ const SS = (() => {
         hd.classList.remove('in'); void hd.offsetWidth; hd.classList.add('in');
       }
       const extras = [view.luck && (o.luck === 'pit' ? 'PITCHING' : 'OFFENSE'), view.qm && QM[o.qm || 'xwoba'][0].toUpperCase(), gy ? `GHOST = ${gy}` : ''].filter(Boolean);
-      if (view.depth) vt.innerHTML = `<b>${esc(view.title)}</b><span>TODAY’S 40-MAN · ${SEASON} STATS · MLB + SAVANT</span>`;
+      if (view.depth) vt.innerHTML = `<b>${esc(view.title)}</b><span>${S.fg === false || !S.fgT ? `TODAY’S 40-MAN · ${SEASON} STATS · MLB + SAVANT` : `FANGRAPHS DEPTH CHARTS · ${SEASON + 1} PROJECTIONS`}</span>`;
       else vt.innerHTML = `<b>${esc(two && view.key === 'tcard' ? 'Head to head' : view.title)}</b><span>${extras.map(esc).join(' · ')}${extras.length ? ' · ' : ''}` +
         `${y !== SEASON ? `<i>${two && y2 !== y ? `${y} vs ${y2}` : y} SEASON</i>` : two && y2 !== y ? `${y} vs ${y2}` : y} · BASEBALL SAVANT</span>`;
-      const bk = JSON.stringify(['T', S.team, y, view.key, gy, view.luck ? o.luck : 0, view.qm ? [o.qm, o.trail] : 0, view.rost ? o.rost : 0, sf, two ? [S.team2, y2] : 0, S.compare ? S.team2 : 0, view.depth ? [S.adds || [], S.hide || [], S.passan !== false, PD ? PD.t : 0] : 0]);
+      const bk = JSON.stringify(['T', S.team, y, view.key, gy, view.luck ? o.luck : 0, view.qm ? [o.qm, o.trail] : 0, view.rost ? o.rost : 0, sf, two ? [S.team2, y2] : 0, S.compare ? S.team2 : 0, view.depth ? [S.adds || [], S.hide || [], S.passan !== false, PD ? PD.t : 0, S.fg !== false, S.fgT || 0] : 0]);
       if (bk === bodyKey) return;
       bodyKey = bk;
       const mb = ++bodyTok;
@@ -1914,8 +1978,8 @@ const SS = (() => {
           view.roster && S.team ? teamRoster(S.team, view.depth ? SEASON : y) : null, view.roster && two ? teamRoster(S.team2, view.depth ? SEASON : y2) : null,
           view.roster ? league(view.depth ? SEASON : y) : null, view.roster && gy && !view.depth ? league(gy) : null,
           view.pos ? teamPosOAA(y).catch(() => null) : null, view.pos && gy ? teamPosOAA(gy).catch(() => null) : null,
-          view.depth && S.team ? dealList(S).then(dl => depthWithDeals(S.team, dl)).catch(() => null) : null,
-          view.depth && two ? dealList(S).then(dl => depthWithDeals(S.team2, dl)).catch(() => null) : null,
+          view.depth && S.team ? Promise.all([dealList(S), fgFor(S)]).then(([dl, fg]) => depthWithDeals(S.team, dl, fg)).catch(() => null) : null,
+          view.depth && two ? Promise.all([dealList(S), fgFor(S)]).then(([dl, fg]) => depthWithDeals(S.team2, dl, fg)).catch(() => null) : null,
         ]);
       } catch (e) { err = e; }
       clearTimeout(slow);
@@ -1986,6 +2050,6 @@ const SS = (() => {
     setInterval(poll, 30000);
   }
 
-  return { SEASON, FIRST_YEAR, SAFE_DEFAULT, ALLJM, CAMS, teamDepth, passanDeals, parsePassan, dealList, DB, TEAMS, team, headshot, logo, load, ensure, search, league, leagueRec, cardCount, lines, pitches,
+  return { SEASON, FIRST_YEAR, SAFE_DEFAULT, ALLJM, CAMS, teamDepth, passanDeals, parsePassan, dealList, fgDepth, FG_BOOKMARKLET, DB, TEAMS, team, headshot, logo, load, ensure, search, league, leagueRec, cardCount, lines, pitches,
     VIEWS, viewOf, cycleInfo, teamLeague, teamName, TEAM_FIRST, QM, logoLight, LOC_FILTER, SPRAY_FILTER, ZONE_METRIC, createStage, pctColor, esc, hubOf, publisher, subscribe };
 })();
