@@ -87,3 +87,12 @@ The wire only carries the player id, graphic and options.
 Standings (pinned right, top 38px), so it drops into that Browser Source spot unchanged. It turns
 the background transparent, slides in from the right, trims the stat lines to six columns, and
 stacks compare A over B. The default **Between the host cams** frame and its safe area are unchanged.
+
+## Lineup & rotation (Teams)
+
+Built off **today's 40-man** (StatsAPI), not MLB's depth chart, which lags signings by days. The
+lineup is the most latest-season playing time at each spot: each man's own position first, then
+anywhere he played 10+ games, then DH. The rotation is the five with the most starts. Anyone who
+didn't play for the club last season is badged from the team's transactions (SIGNED / TRADE /
+CLAIMED) with his old club. "Out" lists last season's 200+ PA/BF regulars who are gone, with their
+new club when known. Compare shows the two clubs spot by spot. Roster data refreshes every 10 minutes.

@@ -1199,6 +1199,73 @@ const SS = (() => {
     return TPOS[y];
   }
   // a team's own players: Savant's player boards filtered to that club
+  // ── today's 40-man (StatsAPI), each man's latest-season line by team and position, and how the new ones got here ──
+  // The official depth chart lags signings by days (Skubal wasn't on the Mets' a week after he signed); the 40-man doesn't.
+  const TDEP = {};
+  const ipOuts = v => { if (v == null) return 0; const [a, b] = String(v).split('.'); return (+a || 0) * 3 + (+b || 0); };
+  const ARRIVE = { SFA: 'SIGNED', TR: 'TRADE', CLW: 'CLAIMED', R5: 'RULE 5', PUR: 'BOUGHT', SGN: 'SIGNED' };
+  function teamDepth(id) {
+    // a page left open all show still picks up a signing within 10 minutes
+    if (TDEP[id] && Date.now() - TDEP[id].t < 600000) return TDEP[id];
+    const y = SEASON, today = new Date().toISOString().slice(0, 10);
+    TDEP[id] = Promise.all([
+      getJSON(`${API}/teams/${id}/roster?rosterType=40Man&hydrate=person(stats(type=season,season=${y},group=[hitting,pitching,fielding]))`, 20000),
+      getJSON(`${API}/transactions?teamId=${id}&startDate=${y}-08-01&endDate=${today}`).catch(() => ({ transactions: [] })),
+    ]).then(([r, tx]) => {
+      const T = (tx.transactions || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      const men = (r.roster || []).map(e => {
+        const p = e.person, m = { id: p.id, name: p.fullName, pos: e.position?.abbreviation || '', pit: e.position?.type === 'Pitcher' || e.position?.abbreviation === 'P',
+          pa: 0, gs: 0, outs: 0, fld: {}, teams: {}, played: false };
+        for (const st of p.stats || []) {
+          const g = st.group?.displayName, sp = st.splits || [];
+          const tot = sp.find(x => !x.team) || (sp.length === 1 ? sp[0] : null);
+          sp.forEach(x => { if (x.team) { const t = m.teams[x.team.id] || (m.teams[x.team.id] = 0); m.teams[x.team.id] = t + (+x.stat?.plateAppearances || 0) + ipOuts(x.stat?.inningsPitched) + (+x.stat?.games || 0); } });
+          if (g === 'hitting') m.pa = tot ? +tot.stat.plateAppearances || 0 : sp.reduce((n, x) => n + (+x.stat.plateAppearances || 0), 0);
+          if (g === 'pitching') {
+            m.gs = tot ? +tot.stat.gamesStarted || 0 : sp.reduce((n, x) => n + (+x.stat.gamesStarted || 0), 0);
+            m.outs = tot ? ipOuts(tot.stat.inningsPitched) : sp.reduce((n, x) => n + ipOuts(x.stat.inningsPitched), 0);
+          }
+          if (g === 'fielding') sp.forEach(x => { const a = x.position?.abbreviation; if (a && x.team) m.fld[a] = (m.fld[a] || 0) + (+x.stat.games || 0); });
+        }
+        m.played = Object.keys(m.teams).length > 0;
+        const arr = T.filter(t => t.person?.id === m.id && t.toTeam?.id === id && ARRIVE[t.typeCode]).pop();
+        // new = never played for this club last season (a re-signing isn't new)
+        if (m.played ? !m.teams[id] : !!arr) {
+          m.how = arr ? ARRIVE[arr.typeCode] : 'NEW';
+          const prev = Object.entries(m.teams).sort((a, b) => b[1] - a[1])[0];
+          m.from = arr?.fromTeam?.id && TEAMS[arr.fromTeam.id] ? arr.fromTeam.id : prev ? +prev[0] : null;
+        }
+        return m;
+      });
+      return { men, T, asOf: today };
+    }).catch(e => { delete TDEP[id]; throw e; });
+    TDEP[id].t = Date.now();
+    return TDEP[id];
+  }
+  // starters by position: most playing time first, each into his own spot, then any spot he played 10+ games, then DH
+  const LINEUP = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
+  function projectLineup(men) {
+    const bats = men.filter(m => !m.pit && m.pa > 0).sort((a, b) => b.pa - a.pa), slot = {}, used = new Set();
+    const prefs = m => {
+      const own = LINEUP.includes(m.pos) ? [m.pos] : [];
+      const most = Object.entries(m.fld).filter(([a]) => LINEUP.includes(a)).sort((a, b) => b[1] - a[1]);
+      return [...own, ...most.filter(([a, g]) => g >= 10).map(([a]) => a)];
+    };
+    for (const m of bats) {
+      const at = prefs(m).find(a => !slot[a]) || (!slot.DH ? 'DH' : null);
+      if (at) { slot[at] = m; used.add(m.id); }
+      if (Object.keys(slot).length === LINEUP.length) break;
+    }
+    // a hole nobody claimed: whoever played there at all, then anyone left
+    for (const a of LINEUP) if (!slot[a]) {
+      const m = bats.find(x => !used.has(x.id) && x.fld[a]) || bats.find(x => !used.has(x.id));
+      if (m) { slot[a] = m; used.add(m.id); }
+    }
+    return LINEUP.map(a => ({ at: a, m: slot[a] || null }));
+  }
+  function projectRotation(men) {
+    return men.filter(m => m.pit && (m.gs > 0 || m.outs > 0)).sort((a, b) => b.gs - a.gs || b.outs - a.outs).slice(0, 5);
+  }
   const TROS = {};
   function teamRoster(id, y) {
     const k = id + '|' + y;
@@ -1392,6 +1459,81 @@ const SS = (() => {
       `<div class="estnote">${c.W < 800 ? `xwOBA colour = ${c.y} MLB percentile (150+ PA)` : `xwOBA colour = percentile among ${c.y} MLB players with 150+ PA · Savant player boards, team filter`}</div>`;
   }
 
+  // ── lineup & rotation: today's 40-man, with the winter's arrivals marked ──
+  function vDepth(c) {
+    const D = c.D; if (!D) return empty('Roster didn’t load');
+    const PL = c.PL, R = c.R, narrow = c.W < 800, id = c.team;
+    const LU = projectLineup(D.men), RO = projectRotation(D.men);
+    const poolB = PL ? Object.values(PL.bat).map(o => o.val).filter(v => (v.pa || 0) >= 150 && typeof v.xwoba === 'number').map(v => v.xwoba) : [];
+    const poolP = PL ? Object.values(PL.pit).map(o => o.val).filter(v => (v.pa || 0) >= 150 && typeof v.xera === 'number').map(v => v.xera) : [];
+    // who left: last year's regulars on this club who aren't on the 40-man now
+    const on = new Set(D.men.map(m => m.id));
+    const outTag = pid => {
+      const tr = D.T.filter(t => t.person?.id === pid && t.fromTeam?.id === id && t.toTeam?.id && t.toTeam.id !== id && TEAMS[t.toTeam.id]).pop();
+      if (tr) return TEAMS[tr.toTeam.id][0];
+      const fa = DB.players[pid]?.fa;
+      if (fa && fa.from === id) return fa.to ? TEAMS[fa.to]?.[0] || 'FA' : 'FA';
+      return '';
+    };
+    const gone = R ? [...R.bat.map(p => ({ ...p, k: 'bat' })), ...R.pit.map(p => ({ ...p, k: 'pit' }))]
+      .filter(p => !on.has(p.id) && (p.pa || 0) >= 200).sort((a, b) => b.pa - a.pa).slice(0, narrow ? 3 : 6) : [];
+    const nb = m => m?.how ? `<small><em class="nb">${m.how}</em>${m.from ? `<img class="was" src="${logo(m.from)}" alt="">${TEAMS[m.from] ? `FROM ${TEAMS[m.from][0]}` : ''}` : ''}</small>` : '';
+    const nm = (m, short) => esc(short ? m.name.replace(/^(\S)\S*\s+/, '$1. ') : m.name);
+    const pill = (v, pool, low, fmt) => { const p = v == null ? null : rankPct(pool, v, low); return `<span class="pill" style="background:${p == null ? '#8996a3' : pctColor(p)}">${v == null ? '—' : fmt(v)}</span>`; };
+    const bv = m => PL?.bat[m.id]?.val || {}, pv = m => PL?.pit[m.id]?.val || {};
+    const ops = v => v.on_base_percent != null && v.slg_percent != null ? f3(v.on_base_percent + v.slg_percent) : '—';
+    const block = (title, head, rows, tmpl, rh) => `<div class="dep${rh < 44 ? ' tight' : ''}" style="grid-template-columns:${tmpl};grid-template-rows:30px;grid-auto-rows:${rh.toFixed(1)}px">` +
+      `<div class="h l" style="grid-column:1 / 4">${title}</div>` + head.map(t => `<div class="h">${t}</div>`).join('') + rows + '</div>';
+    const statW = narrow ? 56 : 66;
+    const bTmpl = `40px 44px minmax(0, 1fr) 80px repeat(3, ${statW}px)`, pTmpl = bTmpl;
+    // rows: 9 + 5 (+ headers); side by side when there's room, stacked in a column
+    const outH = gone.length ? 34 : 0;
+    const rhB = narrow ? clamp((c.H - 8 - 2 * 30 - 14 - outH - 10) / 14, 26, 52) : clamp((c.H - 8 - 30 - 30) / 9, 30, 62);
+    const rhP = narrow ? rhB : clamp((c.H - 8 - 30 - 30 - outH - 40) / 5, 30, 62);
+    const row = (i, lab, m, cells, short) => m ? `<div class="pos${m.how ? ' nw' : ''}" style="--i:${i}">${lab}</div><div class="ph${m.how ? ' nw' : ''}" style="--i:${i}"><img src="${headshot(m.id, 90)}" alt=""></div>` +
+      `<div class="pn2${m.how ? ' nw' : ''}"><span>${nm(m, short ?? c.W < 700)}</span>${nb(m)}</div>` + cells.map((x, j) => `<div class="${m.how ? 'nw' : ''}${j ? ' dim' : ''}">${x}</div>`).join('')
+      : `<div class="pos">${lab}</div><div></div><div class="pn2 dim">OPEN</div><div></div>${'<div></div>'.repeat(3)}`;
+    const bRows = LU.map((s, i) => { const v = s.m ? bv(s.m) : {}; return row(i, s.at, s.m, [pill(v.xwoba, poolB, false, f3), f0(v.pa ?? s.m?.pa), v.home_run ?? '—', ops(v)]); }).join('');
+    const pRows = RO.map((m, i) => { const v = pv(m); return row(i + 9, 'SP' + (i + 1), m, [pill(v.xera, poolP, true, x => x.toFixed(2)), v.p_formatted_ip ?? f1(m.outs / 3), v.p_era != null ? (+v.p_era).toFixed(2) : '—', v.k_percent != null ? f1(v.k_percent) + '%' : '—'], true); }).join('');
+    const bHead = ['xwOBA', 'PA', 'HR', 'OPS'], pHead = ['xERA', 'IP', 'ERA', 'K%'];
+    const lu = block('PROJECTED LINEUP', bHead, bRows, bTmpl.replace('80px repeat(3', '80px repeat(3'), rhB);
+    const ro = block('ROTATION', pHead, pRows, pTmpl, rhP);
+    const outs = gone.length ? `<div class="gone"><b>OUT</b>${gone.map(p => `<span>${esc(p.name.replace(/^(\S)\S*\s+/, '$1. '))}${outTag(p.id) ? `<i>→ ${outTag(p.id)}</i>` : ''}</span>`).join('')}</div>` : '';
+    const note = `<div class="estnote">40-man as of ${D.asOf.slice(5).replace('-', '/')} · ${SEASON} stats · lineup = most ${SEASON} playing time at each spot · colour = MLB percentile</div>`;
+    if (narrow) {
+      const hB = 30 + 9 * rhB, hP = 30 + 5 * rhP;
+      return `<div class="sub" style="left:0;right:0;top:0;bottom:auto;height:${hB + 8}px">${lu}</div>` +
+        `<div class="sub" style="left:0;right:0;top:${hB + 14}px;bottom:auto;height:${hP + 8}px">${ro}</div>` + outs.replace('class="gone"', `class="gone" style="top:${hB + hP + 26}px"`);
+    }
+    const lw = Math.round(c.W * .54);
+    return `<div class="sub" style="left:0;width:${lw}px">${lu}</div><div class="sub" style="left:${lw}px;width:${c.W - lw}px;border-left:2px solid var(--rule)">${ro}${outs}</div>` + note;
+  }
+
+  // ── two clubs, spot by spot: position down the middle, each side's man and his number ──
+  function vDepthH2H(a, b) {
+    if (!a.D || !b.D) return empty('Roster didn’t load');
+    const PL = a.PL, poolB = PL ? Object.values(PL.bat).map(o => o.val).filter(v => (v.pa || 0) >= 150 && typeof v.xwoba === 'number').map(v => v.xwoba) : [];
+    const poolP = PL ? Object.values(PL.pit).map(o => o.val).filter(v => (v.pa || 0) >= 150 && typeof v.xera === 'number').map(v => v.xera) : [];
+    const LA = projectLineup(a.D.men), LB = projectLineup(b.D.men), RA = projectRotation(a.D.men), RB = projectRotation(b.D.men);
+    const rh = clamp((a.H - 16 - 2 * 30) / 14, 30, 56), two = rh >= 44, wide = a.W >= 800;
+    const nm = m => esc(wide ? m.name : m.name.replace(/^(\S)\S*\s+/, '$1. '));
+    const tag = m => m?.how ? `<small><em class="nb">${m.how}</em>${two && m.from && TEAMS[m.from] ? `FROM ${TEAMS[m.from][0]}` : ''}</small>` : '';
+    const pill = (v, pool, low, fmt) => { const p = v == null ? null : rankPct(pool, v, low); return `<span class="pill" style="background:${p == null ? '#8996a3' : pctColor(p)}">${v == null ? '—' : fmt(v)}</span>`; };
+    const val = (m, pit) => pit ? pill(PL?.pit[m.id]?.val?.xera ?? null, poolP, true, x => x.toFixed(2)) : pill(PL?.bat[m.id]?.val?.xwoba ?? null, poolB, false, f3);
+    const side = (m, pit, r, i) => {
+      if (!m) return r ? `<div class="dv"></div><div class="dn r dim">OPEN</div><div></div>` : `<div></div><div class="dn dim">OPEN</div><div class="dv"></div>`;
+      const nw = m.how ? ' nw' : '', ph = `<div class="ph${nw}" style="--i:${i}"><img src="${headshot(m.id, 90)}" alt=""></div>`;
+      const n = `<div class="dn${r ? ' r' : ''}${nw}${two ? '' : ' one'}"><span>${nm(m)}</span>${tag(m)}</div>`, v = `<div class="dv${nw}">${val(m, pit)}</div>`;
+      return r ? v + n + ph : ph + n + v;
+    };
+    let h = `<div class="dep2${two ? '' : ' tight'}" style="grid-template-rows:30px repeat(9,${rh.toFixed(1)}px) 30px repeat(5,${rh.toFixed(1)}px)">`;
+    h += `<div class="hs">PROJECTED LINEUP · xwOBA</div>`;
+    LA.forEach((s, i) => { h += side(s.m, false, false, i) + `<div class="dp">${s.at}</div>` + side(LB[i].m, false, true, i); });
+    h += `<div class="hs">ROTATION · xERA</div>`;
+    for (let i = 0; i < 5; i++) h += side(RA[i], true, false, i + 9) + `<div class="dp">SP${i + 1}</div>` + side(RB[i], true, true, i + 9);
+    return h + '</div>';
+  }
+
   // ── defense: where the club gains and loses outs ──
   function vDefense(c) {
     const d = c.L.T[c.team]?.def;
@@ -1446,6 +1588,7 @@ const SS = (() => {
     { key: 'tcard', name: 'Team card', title: 'Team Savant card', fn: vTeamCard, needTeam: 1 },
     { key: 'luck', name: 'Luck board', title: 'The luck board', fn: vLuck, luck: 1 },
     { key: 'quad', name: 'League map', title: 'Where every team stands', fn: vQuad, qm: 1, trail: 1 },
+    { key: 'depth', name: 'Lineup & rotation', title: 'Lineup & rotation', fn: vDepth, needTeam: 1, depth: 1, roster: 1 },
     { key: 'roster', name: 'Roster board', title: 'Roster board', fn: vRoster, needTeam: 1, rost: 1, roster: 1 },
     { key: 'defense', name: 'Defense', title: 'Team defense', fn: vDefense, needTeam: 1, pos: 1 },
   ];
@@ -1615,7 +1758,8 @@ const SS = (() => {
         hd.classList.remove('in'); void hd.offsetWidth; hd.classList.add('in');
       }
       const extras = [view.luck && (o.luck === 'pit' ? 'PITCHING' : 'OFFENSE'), view.qm && QM[o.qm || 'xwoba'][0].toUpperCase(), gy ? `GHOST = ${gy}` : ''].filter(Boolean);
-      vt.innerHTML = `<b>${esc(two && view.key === 'tcard' ? 'Head to head' : view.title)}</b><span>${extras.map(esc).join(' · ')}${extras.length ? ' · ' : ''}` +
+      if (view.depth) vt.innerHTML = `<b>${esc(view.title)}</b><span>TODAY’S 40-MAN · ${SEASON} STATS · MLB + SAVANT</span>`;
+      else vt.innerHTML = `<b>${esc(two && view.key === 'tcard' ? 'Head to head' : view.title)}</b><span>${extras.map(esc).join(' · ')}${extras.length ? ' · ' : ''}` +
         `${y !== SEASON ? `<i>${two && y2 !== y ? `${y} vs ${y2}` : y} SEASON</i>` : two && y2 !== y ? `${y} vs ${y2}` : y} · BASEBALL SAVANT</span>`;
       const bk = JSON.stringify(['T', S.team, y, view.key, gy, view.luck ? o.luck : 0, view.qm ? [o.qm, o.trail] : 0, view.rost ? o.rost : 0, sf, two ? [S.team2, y2] : 0, S.compare ? S.team2 : 0]);
       if (bk === bodyKey) return;
@@ -1623,13 +1767,15 @@ const SS = (() => {
       const mb = ++bodyTok;
       if (view.needTeam && !S.team) { body.innerHTML = empty('Pick a team', 'Or switch to the Luck board or League map — those show all 30.'); return; }
       const slow = setTimeout(() => { if (mb === bodyTok) body.innerHTML = '<div class="loading"><i></i>LOADING SAVANT TEAM BOARDS</div>'; }, 120);
-      let G = null, G2 = null, R = null, R2 = null, PL = null, GPL = null, POSd = null, GPOS = null, err = null;
+      let G = null, G2 = null, R = null, R2 = null, PL = null, GPL = null, POSd = null, GPOS = null, Dp = null, Dp2 = null, err = null;
       try {
-        [G, G2, R, R2, PL, GPL, POSd, GPOS] = await Promise.all([
+        [G, G2, R, R2, PL, GPL, POSd, GPOS, Dp, Dp2] = await Promise.all([
           gy ? teamLeague(gy) : null, gy2 ? teamLeague(gy2) : null,
-          view.roster && S.team ? teamRoster(S.team, y) : null, view.roster && two ? teamRoster(S.team2, y2) : null,
-          view.roster ? league(y) : null, view.roster && gy ? league(gy) : null,
+          // lineup & rotation is always today's roster on the latest season's numbers, whatever year is picked
+          view.roster && S.team ? teamRoster(S.team, view.depth ? SEASON : y) : null, view.roster && two ? teamRoster(S.team2, view.depth ? SEASON : y2) : null,
+          view.roster ? league(view.depth ? SEASON : y) : null, view.roster && gy && !view.depth ? league(gy) : null,
           view.pos ? teamPosOAA(y).catch(() => null) : null, view.pos && gy ? teamPosOAA(gy).catch(() => null) : null,
+          view.depth && S.team ? teamDepth(S.team).catch(() => null) : null, view.depth && two ? teamDepth(S.team2).catch(() => null) : null,
         ]);
       } catch (e) { err = e; }
       clearTimeout(slow);
@@ -1637,15 +1783,15 @@ const SS = (() => {
       if (err || !L) { body.innerHTML = empty('Savant didn’t answer', 'Pick the graphic again to retry.'); bodyKey = ''; return; }
       const W = body.clientWidth, H = body.clientHeight;
       const slim = el.classList.contains('slim');
-      const c = { team: S.team, team2: two ? S.team2 : null, y, L, G, R, PL, GPL, POS: POSd, GPOS, o, W, H, slim };
+      const c = { team: S.team, team2: two ? S.team2 : null, y, L, G, R, PL, GPL, POS: POSd, GPOS, D: Dp, o, W, H, slim };
       let html;
       if (!two || !view.needTeam) html = view.fn(c);
       else {
         const [P2, G2POS] = view.pos ? await Promise.all([teamPosOAA(y2), gy2 ? teamPosOAA(gy2) : null]) : [null, null];
-        const PL2 = view.roster ? await league(y2) : null, GPL2 = view.roster && gy2 ? await league(gy2) : null;
+        const PL2 = view.roster ? await league(view.depth ? SEASON : y2) : null, GPL2 = view.roster && gy2 ? await league(gy2) : null;
         if (mb !== bodyTok) return;
-        const c2 = { team: S.team2, y: y2, L: L2, G: G2, R: R2, PL: PL2, GPL: GPL2, POS: P2, GPOS: G2POS, o, W, H, slim };
-        html = view.key === 'tcard' ? vTeamH2H(c, c2) : halves(c, c2, view.fn, view.fn);
+        const c2 = { team: S.team2, y: y2, L: L2, G: G2, R: R2, PL: PL2, GPL: GPL2, POS: P2, GPOS: G2POS, D: Dp2, o, W, H, slim };
+        html = view.key === 'tcard' ? vTeamH2H(c, c2) : view.depth ? vDepthH2H(c, c2) : halves(c, c2, view.fn, view.fn);
       }
       body.innerHTML = `<div class="vw in">${html}</div>`;
     }
