@@ -123,3 +123,18 @@ projections from that tab and posts a ~50KB copy to the relay room `ss-fangraphs
 page and OBS display reads it from there, and the control page notices a fresh push within a minute.
 Badges (SIGNED / TRADE / AGREED via Passan / RE-SIGNED) still come from MLB and Passan. Turn
 FanGraphs off on the control page to go back to last season's playing time.
+
+**Players mode follows the same moves.** A player's header and the control list show where he
+stands now: MLB official (SIGNED / RE-SIGNED / traded) first, then an agreed deal (Passan or
+hand-added → AGREED / RE-SIGNED), then FanGraphs' club for anyone MLB still lists as a free agent.
+The team filter in the player list uses the same answer, so a Padres filter includes last night's
+signings. The header never waits more than 2.5s on these feeds: it draws with the last known
+moves and redraws when they land.
+
+**Standard stats (players, graphic 9).** The Baseball-Reference line, every season plus career:
+hitters G PA AB R H 2B 3B HR RBI SB BB SO AVG OBP SLG OPS; pitchers W L ERA G GS SV IP H R ER HR BB
+SO WHIP. Gold = career best, only on stats where more is better. Narrow frames and compare show a
+seven-column version.
+
+Passan's posts are read straight off the mirror account's repo (`com.atproto.repo.listRecords`,
+about 0.3s); Bluesky's feed API is the fallback, and the last good list is kept in the browser.

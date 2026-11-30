@@ -379,6 +379,18 @@ const SS = (() => {
     rbi:  { lab: 'RBI', get: s => s.rbi, dir: 1 },
     sb:   { lab: 'SB', get: s => s.stolenBases, dir: 1 },
     war:  { lab: 'WAR', war: 1, fmt: v => v.toFixed(1), dir: 1 },
+    // standard-table extras (no dir = never a "career best": nobody brags about hits allowed)
+    ab:   { lab: 'AB', get: s => s.atBats },
+    r:    { lab: 'R', get: s => s.runs },
+    d2:   { lab: '2B', get: s => s.doubles, dir: 1 },
+    d3:   { lab: '3B', get: s => s.triples, dir: 1 },
+    bb:   { lab: 'BB', get: s => s.baseOnBalls, dir: 1 },
+    kb:   { lab: 'SO', get: s => s.strikeOuts },
+    w:    { lab: 'W', get: s => s.wins, dir: 1 },
+    l:    { lab: 'L', get: s => s.losses },
+    er:   { lab: 'ER', get: s => s.earnedRuns },
+    ha:   { lab: 'H', get: s => s.hits },
+    hra:  { lab: 'HR', get: s => s.homeRuns },
   };
   const statVal = (k, st, war) => { if (STAT[k].war) return war ?? null; if (!st) return null; const v = STAT[k].get(st); return v === undefined ? null : v; };
   const statFmt = (k, v) => v == null ? '—' : STAT[k].fmt ? STAT[k].fmt(v) : String(v);
@@ -1032,7 +1044,16 @@ const SS = (() => {
         return `<div class="tile${top ? ' top' : ''}" style="--i:${i}"><span>${STAT[k].lab}</span><b style="font-size:${fs.toFixed(0)}px">${statFmt(k, v)}</b>${top ? '<em>CAREER BEST</em>' : ''}</div>`;
       }).join('') + '</div>' + rotBar(c);
   }
-  function yearTable(c, CD, narrowKeys) {
+  // ── standard stats: the Baseball-Reference line, every season plus career ──
+  const STD_KEYS = { bat: ['g', 'pa', 'ab', 'r', 'h', 'd2', 'd3', 'hr', 'rbi', 'sb', 'bb', 'kb', 'avg', 'obp', 'slg', 'ops'],
+    pit: ['w', 'l', 'era', 'g', 'gs', 'sv', 'ip', 'ha', 'r', 'er', 'hra', 'bbp', 'so', 'whip'] };
+  const STD_NARROW = { bat: ['h', 'hr', 'rbi', 'bb', 'kb', 'avg', 'ops'], pit: ['wl', 'era', 'ip', 'ha', 'bbp', 'so', 'whip'] };
+  function vStd(c) {
+    const CD = c.CD;
+    if (!CD || (!CD.years.length && !CD.total)) return empty('No MLB stats on record');
+    return yearTable(c, CD, (c.W < 800 ? STD_NARROW : STD_KEYS)[c.role], true);
+  }
+  function yearTable(c, CD, narrowKeys, std) {
     const keys = narrowKeys || (c.W < 800 ? YEAR_KEYS_NARROW : YEAR_KEYS)[c.role];
     // rows draw 40px (38 + rule); keep the header, the career row and the footnote clear of the bottom
     const rh = 40, fit = Math.max(3, Math.floor((c.H - 12 - 32 - rh - 34) / rh));
@@ -1042,7 +1063,7 @@ const SS = (() => {
       const v = statVal(k, r.st, r.war), b = bests[k], ok = !STAT[k].rate || fullSeason(c.role, r.st);
       return `<td${b != null && ok && v === b ? ' class="best"' : ''}>${statFmt(k, v)}</td>`;
     };
-    return `<table class="yrs"><tr><th class="yr">YEAR</th><th class="tm">TEAM</th>${keys.map(k => `<th>${STAT[k].lab}</th>`).join('')}</tr>` +
+    return `<table class="yrs${std ? ' std' : ''}${std && keys.length > 12 ? ' dense' : ''}${std && c.W < 800 ? ' thin' : ''}"><tr><th class="yr">YEAR</th><th class="tm">TEAM</th>${keys.map(k => `<th>${STAT[k].lab}</th>`).join('')}</tr>` +
       years.map((r, i) => `<tr style="--i:${i}"${r.y === c.y ? ' class="cur"' : ''}><td class="yr">${r.y}</td><td class="tm">${esc(r.tm)}</td>${keys.map(k => cell(k, r)).join('')}</tr>`).join('') +
       `<tr class="car"><td class="yr">CAREER</td><td class="tm">${cut ? `+${cut} YRS` : ''}</td>${keys.map(k => `<td>${statFmt(k, statVal(k, CD.total, CD.war))}</td>`).join('')}</tr></table>` +
       `<div class="estnote" style="bottom:8px">Gold = career best${c.role === 'pit' ? ' (rates need 40+ IP)' : ' (rates need 200+ PA)'}</div>`;
@@ -1103,6 +1124,7 @@ const SS = (() => {
       { key: 'velo', name: 'Velocity', title: 'Velocity by pitch', pitches: true, fn: vVelo, side: 1 },
       { key: 'counts', name: 'Mix by count', title: 'Pitch mix by count', pitches: true, fn: vCounts },
       { key: 'stats', name: 'Stats', title: 'The numbers', career: true, fn: vStats },
+      { key: 'std', name: 'Standard stats', title: 'Standard stats', career: true, std: 1, fn: vStd },
     ],
     bat: [
       { key: 'overview', name: 'Overview', title: 'Savant snapshot', pitches: true, fn: vOverview },
@@ -1113,6 +1135,7 @@ const SS = (() => {
       { key: 'flight', name: 'Flight paths', title: 'Every ball in the air', pitches: true, fn: vFlight, side: 1, spray: 1 },
       { key: 'swing', name: 'Bat tracking', title: 'Bat tracking', fn: vSwing },
       { key: 'stats', name: 'Stats', title: 'The numbers', career: true, fn: vStats },
+      { key: 'std', name: 'Standard stats', title: 'Standard stats', career: true, std: 1, fn: vStd },
     ],
   };
   const viewOf = (role, key) => VIEWS[role].find(v => v.key === key) || VIEWS[role][0];
@@ -1269,6 +1292,34 @@ const SS = (() => {
   // ── Jeff Passan's reports: when he says a deal is done, it's done. X won't let a page read posts without a paid key,
   // so this reads the public Bluesky mirror of his account (free, CORS-open, posts within minutes of him) ──
   const PASSAN = 'jeffpassanbot.bsky.social', PASSAN_SINCE = `${SEASON}-10-20`;
+  // the account's permanent id: its posts are read straight off its repo (≈0.3s). Bluesky's feed API (AppView) is the
+  // fallback; on 2026-11-30 it was taking 47s a request while the repo answered instantly
+  const PASSAN_DID = 'did:plc:bq33sua7he6espk4na227xhq', PASSAN_KEEP = 'ss-passan-v1';
+  async function passanPosts() {
+    const posts = [];
+    try {
+      let cur = '';
+      for (let i = 0; i < 8; i++) {
+        const d = await getJSON(`https://bsky.social/xrpc/com.atproto.repo.listRecords?repo=${PASSAN_DID}&collection=app.bsky.feed.post&limit=100${cur ? '&cursor=' + encodeURIComponent(cur) : ''}`, 10000);
+        for (const r of d.records || []) { const v = r.value; if (v?.text && !v.reply) posts.push({ text: v.text, date: v.createdAt || '', uri: r.uri }); }
+        cur = d.cursor;
+        if (!cur || !(d.records || []).length || (posts.length && posts[posts.length - 1].date < PASSAN_SINCE)) break;
+      }
+      return posts;
+    } catch (e) {
+      let cur = '';
+      for (let i = 0; i < 8; i++) {
+        const d = await getJSON(`https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${PASSAN}&limit=100&filter=posts_no_replies${cur ? '&cursor=' + encodeURIComponent(cur) : ''}`, 30000);
+        for (const it of d.feed || []) {
+          const r = it.post?.record;
+          if (r?.text && it.post.author?.handle === PASSAN && !it.reason) posts.push({ text: r.text, date: r.createdAt || '', uri: it.post.uri });
+        }
+        cur = d.cursor;
+        if (!cur || !posts.length || posts[posts.length - 1].date < PASSAN_SINCE) break;
+      }
+      return posts;
+    }
+  }
   const deacc = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   let NAMEIX = null, TEAMIX = null;
@@ -1328,15 +1379,12 @@ const SS = (() => {
     if (PD && Date.now() - PD.t < 300000) return PD.p;
     const job = (async () => {
       await DB.ready;
-      const posts = []; let cur = '';
-      for (let i = 0; i < 8; i++) {
-        const d = await getJSON(`https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${PASSAN}&limit=100&filter=posts_no_replies${cur ? '&cursor=' + encodeURIComponent(cur) : ''}`);
-        for (const it of d.feed || []) {
-          const r = it.post?.record;
-          if (r?.text && it.post.author?.handle === PASSAN && !it.reason) posts.push({ text: r.text, date: r.createdAt || '', uri: it.post.uri });
-        }
-        cur = d.cursor;
-        if (!cur || !posts.length || posts[posts.length - 1].date < PASSAN_SINCE) break;
+      let posts;
+      try { posts = await passanPosts(); }
+      catch (e) {
+        // Bluesky down: keep showing the last deals this browser saw rather than dropping them off the graphic
+        try { const k = JSON.parse(localStorage.getItem(PASSAN_KEEP) || 'null'); if (k?.deals) return k.deals; } catch {}
+        throw e;
       }
       const out = {};
       // oldest first, so a later report on the same man wins
@@ -1351,7 +1399,9 @@ const SS = (() => {
         const slug = ps.uri.split('/').pop();
         out[d.id] = { id: d.id, name: d.name, team: d.team, date: ps.date, src: 'passan', url: `https://bsky.app/profile/${PASSAN}/post/${slug}`, text: ps.text };
       }
-      return Object.values(out);
+      const deals = Object.values(out);
+      try { localStorage.setItem(PASSAN_KEEP, JSON.stringify({ t: Date.now(), deals })); } catch {}
+      return deals;
     })();
     PD = { t: Date.now(), p: job };
     job.catch(() => { PD = null; });
@@ -1398,6 +1448,32 @@ const SS = (() => {
     if (S.fg === false) return Promise.resolve(null);
     return fgDepth().then(d => d && S.fgT && d.t < S.fgT ? fgDepth(true) : d);
   }
+  // ── where a player stands right now, for Players mode too:
+  //    MLB official (signed / traded) > an agreed deal (hand-added or Passan) > FanGraphs' club for a man MLB still lists as a free agent ──
+  async function movesFor(S) {
+    const [dl, fg] = await Promise.all([dealList(S).catch(() => []), fgFor(S).catch(() => null)]);
+    const M = {};
+    if (fg) for (const t in fg.teams) { const T = fg.teams[t]; T.b.forEach(r => { M[r[0]] = M[r[0]] || { to: +t, src: 'fg' }; }); T.p.forEach(r => { M[r[0]] = M[r[0]] || { to: +t, src: 'fg' }; }); }
+    for (const d of dl) M[d.id] = { to: d.team, src: d.src };
+    return M;
+  }
+  // the header never waits more than 2.5s on Passan's feed / the relay: it draws with the last known moves and redraws when they land
+  let LASTMV = {};
+  function movesQuick(S, onLate) {
+    let late = false;
+    const full = movesFor(S).then(m => { LASTMV = m; if (late && onLate) onLate(); return m; });
+    return Promise.race([full, new Promise(r => setTimeout(() => { late = true; r(LASTMV); }, 2500))]);
+  }
+  function moveOf(p, M) {
+    if (!p) return null;
+    const fa = p.fa, m = M?.[p.id];
+    if (fa?.to) return { to: fa.to, how: fa.to === fa.from ? 'RE-SIGNED' : 'SIGNED', from: fa.from, official: true };
+    if (fa) return m ? { to: m.to, how: m.to === fa.from ? 'RE-SIGNED' : 'AGREED', from: fa.from, src: m.src } : { to: null, how: 'FREE AGENT', from: fa.from };
+    // on a roster: MLB's club stands unless a reported deal (not FanGraphs) puts him elsewhere
+    if (m && m.src !== 'fg' && p.teamId && m.to !== p.teamId) return { to: m.to, how: 'AGREED', from: p.teamId, src: m.src };
+    return null;
+  }
+
   async function depthWithDeals(id, adds, fg) {
     const D = await teamDepth(id);
     const on = new Set(D.men.map(m => m.id));
@@ -1819,16 +1895,17 @@ const SS = (() => {
     let token = 0, bodyTok = 0, hdKey = '', lnKey = '', bodyKey = '';
 
     function half(p, role, duo) {
-      const t = team(p.teamId), was = p.fa ? team(p.fa.to || p.fa.from) : null;
+      const mv = p.move, now = mv ? mv.to : p.teamId;
+      const t = team(now), was = mv?.from ? team(mv.from) : null;
       const pos = role === 'pit' ? (p.throws ? `${p.throws}HP` : 'P') : (p.pos || '');
-      const kick = p.fa ? (p.fa.to ? `<span class="fa">SIGNED</span>${esc(team(p.fa.to)?.name || '')}` : `<span class="fa">FREE AGENT</span>${was ? 'LAST: ' + esc(was.name) : ''}`)
+      const kick = mv ? (mv.to ? `<span class="fa${mv.official ? '' : ' ag'}">${mv.how}</span>${esc(t?.name || '')}` : `<span class="fa">FREE AGENT</span>${was ? 'LAST: ' + esc(was.name) : ''}`)
         : esc(t ? t.name : 'MLB');
-      const tc = (p.fa ? was : t)?.color || '#2a3b4c';
-      const lg = p.fa ? (p.fa.to || p.fa.from) : p.teamId;
+      const tc = (mv && !mv.to ? was : t)?.color || '#2a3b4c';
+      const lg = mv ? (mv.to || mv.from) : p.teamId;
       const meta = [pos, p.age ? `AGE ${p.age}` : '', p.bats ? `B/T ${p.bats}/${p.throws}` : '', p.num ? `#${p.num}` : ''].filter(Boolean).join(' · ');
       return `<div class="half" style="--tc:${tc}"><div class="shot"><img src="${headshot(p.id)}" alt=""></div><div class="pid"><div class="kick">${kick}</div>` +
         `<div class="nm${!duo && p.name.length > 19 ? ' long' : ''}"${el.classList.contains('slim') ? ` style="font-size:${Math.min(duo ? 34 : 42, Math.floor((duo ? 330 : 300) / (p.name.length * .5)))}px"` : duo ? ` style="font-size:${Math.min(44, Math.floor(300 / (p.name.length * .55)))}px"` : ''}>${esc(p.name)}</div><div class="meta">${esc(meta)}</div></div>` +
-        (lg ? `<img class="logo${p.fa && !p.fa.to ? ' was' : ''}" src="${logo(lg)}" alt="">` : '') + '</div>';
+        (lg ? `<img class="logo${mv && !mv.to ? ' was' : ''}" src="${logo(lg)}" alt="">` : '') + '</div>';
     }
     function header(p, role, p2, role2) {
       hd.classList.toggle('duo', !!p2);
@@ -1865,8 +1942,10 @@ const SS = (() => {
         return;
       }
       const cmp = !!(S.compare && S.id2 && S.id2 !== S.id);
-      const [p, p2] = await Promise.all([ensure(S.id), cmp ? ensure(S.id2) : null]);
-      if (my !== token || !p) return;
+      const [p0, p20, MV] = await Promise.all([ensure(S.id), cmp ? ensure(S.id2) : null, movesQuick(S, () => { if (last === S) render(S); }).catch(() => ({}))]);
+      if (my !== token || !p0) return;
+      // a copy carrying where he stands now (signed / agreed / FanGraphs), so the header says the club he's headed to
+      const p = Object.assign({}, p0, { move: moveOf(p0, MV) }), p2 = p20 && Object.assign({}, p20, { move: moveOf(p20, MV) });
       const two = !!(cmp && p2);
       const role = S.role || p.role, y = S.year || SEASON, o = S.opts || {};
       const cyc = cycleInfo(S, role), view = viewOf(role, cyc ? cyc.key : S.view);
@@ -1887,7 +1966,8 @@ const SS = (() => {
         });
         warm(p.id, role, y); if (two) warm(p2.id, role2, y2);
       }
-      const hk = `${slim ? 'S' : ''}${p.id}|${role}|${p.name}|${p.fa ? 1 : 0}|${two ? `${p2.id}|${role2}|${p2.fa ? 1 : 0}` : ''}`;
+      const mk = q => q.move ? `${q.move.how}>${q.move.to}` : '';
+      const hk = `${slim ? 'S' : ''}${p.id}|${role}|${p.name}|${mk(p)}|${two ? `${p2.id}|${role2}|${mk(p2)}` : ''}`;
       if (hk !== hdKey) { hdKey = hk; header(p, role, two ? p2 : null, role2); }
       const lk = two ? 'duo' : `${p.id}|${role}|${y}|${slim ? 1 : 0}`;
       if (lk !== lnKey) {
@@ -1895,11 +1975,11 @@ const SS = (() => {
         if (!two) lines(p.id, role, y).then(L => { if (lnKey === lk) ln.innerHTML = linesHTML(L, role, y, slim); });
       }
       const yrs = two && y2 !== y ? `${y} vs ${y2}` : String(y);
-      const extras = view.career ? [STAT_MODES[mode].toUpperCase(), rot ? 'AUTO' : ''].filter(Boolean)
+      const extras = view.std ? ['SEASON BY SEASON'] : view.career ? [STAT_MODES[mode].toUpperCase(), rot ? 'AUTO' : ''].filter(Boolean)
         : [view.side && sideText(role, o.side), view.loc && o.loc && o.loc !== 'all' && LOC_FILTER[o.loc]?.lab,
           view.spray && o.spray && o.spray !== 'all' && SPRAY_FILTER[o.spray]?.lab, view.zm && ZONE_METRIC[o.zm || 'xwoba'].lab, view.sub].filter(Boolean);
       const src = view.career ? 'MLB STATS' : 'BASEBALL SAVANT';
-      const yTag = view.career && mode !== 'season' ? '' : (y !== SEASON ? `<i>${yrs} SEASON</i>` : yrs) + ' · ';
+      const yTag = view.std || (view.career && mode !== 'season') ? '' : (y !== SEASON ? `<i>${yrs} SEASON</i>` : yrs) + ' · ';
       vt.innerHTML = `<b>${esc(two && !view.career && (view.key === 'card' || view.key === 'overview') && role === role2 ? 'Head to head' : view.title)}</b>` +
         `<span>${extras.map(esc).join(' · ')}${extras.length ? ' · ' : ''}${yTag}${src}</span>`;
       const bk = JSON.stringify([p.id, role, y, view.key, mode, view.side ? o.side : 0, view.loc ? o.loc : 0, view.spray ? o.spray : 0, view.zm ? o.zm : 0, sf, S.lines !== false,
@@ -1926,7 +2006,8 @@ const SS = (() => {
       if (!two) html = view.fn(c);
       else {
         const c2 = { p: p2, role: role2, y: y2, L: L2, me: leagueRec(L2, role2, p2.id), P: P2, CD: CD2, o, mode, rot, W, H, slim };
-        if (view.career && role === role2 && mode !== 'years') html = vTape(c, c2, mode) + rotBar(c);
+        if (view.std) html = halves(c, c2, vStd, view2.std ? vStd : view2.fn);
+        else if (view.career && role === role2 && mode !== 'years') html = vTape(c, c2, mode) + rotBar(c);
         else if (view.career) html = halves(Object.assign({}, c, { rot: null }), Object.assign({}, c2, { rot: null }), x => mode === 'years' ? yearTable(x, x.CD, YEAR_KEYS_NARROW[x.role]) : vStats(x), x => mode === 'years' ? yearTable(x, x.CD, YEAR_KEYS_NARROW[x.role]) : vStats(x)) + rotBar(c);
         else if ((view.key === 'card' || view.key === 'overview') && role === role2) html = vH2H(c, c2);
         else html = halves(c, c2, view.key === 'overview' ? vCard : view.fn, view2.key === 'overview' ? vCard : view2.fn);
@@ -2050,6 +2131,6 @@ const SS = (() => {
     setInterval(poll, 30000);
   }
 
-  return { SEASON, FIRST_YEAR, SAFE_DEFAULT, ALLJM, CAMS, teamDepth, passanDeals, parsePassan, dealList, fgDepth, FG_BOOKMARKLET, DB, TEAMS, team, headshot, logo, load, ensure, search, league, leagueRec, cardCount, lines, pitches,
+  return { SEASON, FIRST_YEAR, SAFE_DEFAULT, ALLJM, CAMS, teamDepth, passanDeals, parsePassan, dealList, fgDepth, FG_BOOKMARKLET, movesFor, moveOf, DB, TEAMS, team, headshot, logo, load, ensure, search, league, leagueRec, cardCount, lines, pitches,
     VIEWS, viewOf, cycleInfo, teamLeague, teamName, TEAM_FIRST, QM, logoLight, LOC_FILTER, SPRAY_FILTER, ZONE_METRIC, createStage, pctColor, esc, hubOf, publisher, subscribe };
 })();

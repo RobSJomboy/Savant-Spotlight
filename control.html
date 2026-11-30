@@ -256,7 +256,7 @@
     mode: S.mode, team: S.team, team2: S.team2, tyear: S.tyear, tyear2: S.tyear2 || S.tyear, tprev: S.tprev || 0, topts: S.topts });
   let pubT = 0;
   function commit() {
-    save(); draw();
+    save(); draw(); if (SS.DB.ready) refreshMoves();
     clearTimeout(pubT);
     pubT = setTimeout(() => send(wire()), 0);
   }
@@ -288,9 +288,17 @@
     if (r === 'pit') return `${v.p_era != null ? (+v.p_era).toFixed(2) + ' ERA' : ''} · ${v.p_formatted_ip || 0} IP`;
     return `${v.pa || 0} PA · ${v.xwoba != null ? (+v.xwoba).toFixed(3).replace(/^0/, '') + ' xwOBA' : ''}`;
   }
+  // where each player stands now (MLB official > Passan / hand-added deal > FanGraphs for an unsigned FA), same as the graphic
+  let MV = {}, mvKey = '';
+  function refreshMoves() {
+    const k = JSON.stringify([S.adds, S.hide, S.passan, S.fg, S.fgT]);
+    if (k === mvKey) return; mvKey = k;
+    SS.movesFor(S).then(m => { if (mvKey !== k) return; MV = m; if (!TM()) drawList(); }).catch(() => {});
+  }
+  const nowTeam = p => { const mv = SS.moveOf(p, MV); return mv ? (mv.to || mv.from) : p.teamId; };
   function rowHTML(p) {
-    const t = SS.team(p.fa ? (p.fa.to || p.fa.from) : p.teamId);
-    const where = p.fa ? `<span class="fa">${p.fa.to ? 'SIGNED ' + (SS.team(p.fa.to)?.abbr || '') : 'FA'}</span>${!p.fa.to && t ? ' · ex-' + t.abbr : ''}` : (t ? t.abbr : '—');
+    const mv = SS.moveOf(p, MV), t = SS.team(mv ? (mv.to || mv.from) : p.teamId);
+    const where = mv ? `<span class="fa">${mv.to ? `${mv.how} ${SS.team(mv.to)?.abbr || ''}` : 'FA'}</span>${!mv.to && t ? ' · ex-' + t.abbr : mv.to && mv.from && mv.from !== mv.to && SS.team(mv.from) ? ' · ex-' + SS.team(mv.from).abbr : ''}` : (t ? t.abbr : '—');
     const cc = L0 ? SS.cardCount(L0, roleFor(p), p.id) : 0;
     const slot = p.id === S.id ? 'A' : S.compare && p.id === S.id2 ? 'B' : '';
     return `<div class="row${slot === 'A' ? ' sel' : slot === 'B' ? ' sel2' : ''}" data-id="${p.id}"><div class="hs" style="--tc:${t?.color || '#2a3b4c'}"><img loading="lazy" src="${SS.headshot(p.id, 120)}" alt=""></div>` +
@@ -330,9 +338,9 @@
     // a typed name searches everybody; the buttons only shape the browse list
     if (q) list = list.filter(p => norm(p.name).includes(q));
     else {
-      if (f.scope === 'fa') list = list.filter(p => p.fa);
+      if (f.scope === 'fa') list = list.filter(p => p.fa || SS.moveOf(p, MV));
       if (f.role !== 'all') list = list.filter(p => p.role === f.role || (p.two && f.role === 'pit'));
-      if (f.team) list = list.filter(p => String(p.fa ? (p.fa.to || p.fa.from) : p.teamId) === f.team);
+      if (f.team) list = list.filter(p => String(nowTeam(p)) === f.team);
     }
     const sorters = { pt: (a, b) => ptOf(b) - ptOf(a), card: (a, b) => (SS.cardCount(L0, roleFor(b), b.id) - SS.cardCount(L0, roleFor(a), a.id)) || ptOf(b) - ptOf(a), name: (a, b) => a.name.localeCompare(b.name) };
     if (L0 || f.sort === 'name') list.sort(sorters[f.sort] || sorters.pt);
@@ -618,6 +626,7 @@
     $('loading').style.display = 'none';
     drawList();
     commit();
+    refreshMoves();
   });
 })();
 </script>

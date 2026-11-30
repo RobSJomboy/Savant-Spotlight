@@ -347,3 +347,12 @@ html.no-anim *, html.no-anim *::before, html.no-anim *::after { animation: none 
 .strips { position: absolute; left: 12px; right: 12px; display: flex; flex-direction: column; gap: 12px; }
 .strips .gone { position: static; flex-wrap: wrap; white-space: normal; row-gap: 6px; }
 .strips .gone span { white-space: nowrap; }
+.hd .kick .fa.ag { background: var(--gold-dk); }
+/* standard stats: 14–16 columns */
+.yrs.dense th { font-size: 13px; letter-spacing: .06em; }
+.yrs.dense td { font-size: 21px; }
+.yrs.dense .yr { width: 70px; } .yrs.dense .tm { width: 74px; font-size: 16px; }
+.yrs.thin { left: 8px; right: 8px; width: calc(100% - 16px); }
+.yrs.thin th { font-size: 12px; letter-spacing: .04em; }
+.yrs.thin td { font-size: 19px; }
+.yrs.thin .yr { width: 52px; } .yrs.thin .tm { width: 62px; font-size: 13px; letter-spacing: 0; }
