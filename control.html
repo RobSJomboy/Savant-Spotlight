@@ -6,7 +6,7 @@
 <title>Savant Spotlight · Control</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="ss.css">
+<link rel="stylesheet" href="ss.css?v=20261130.3">
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
@@ -203,7 +203,7 @@
   </section>
 </main>
 <div id="loading">LOADING…</div>
-<script src="ss.js"></script>
+<script src="ss.js?v=20261130.3"></script>
 <script>
 'use strict';
 (() => {
@@ -251,7 +251,7 @@
 
   const net = (t, c) => { $('net').textContent = t; $('net').className = 'status ' + c; };
   const send = SS.publisher(HUB, () => S.room, net);
-  const wire = () => ({ app: 'ss', seq: Date.now(), on: S.on, id: S.id, role: S.role, view: vkey(), year: S.yearUsed, opts: S.opts, lines: S.lines, bg: S.bg, frame: S.frame, adds: S.adds, passan: S.passan, hide: S.hide, fg: S.fg, fgT: S.fgT, safe: S.safe,
+  const wire = () => ({ app: 'ss', build: SS.BUILD, seq: Date.now(), on: S.on, id: S.id, role: S.role, view: vkey(), year: S.yearUsed, opts: S.opts, lines: S.lines, bg: S.bg, frame: S.frame, adds: S.adds, passan: S.passan, hide: S.hide, fg: S.fg, fgT: S.fgT, safe: S.safe,
     compare: S.compare && (TM() ? !!S.team2 : !!S.id2), id2: S.id2, role2: S.role2, year2: S.year2Used, rot: S.rot, cycle: S.cycle,
     mode: S.mode, team: S.team, team2: S.team2, tyear: S.tyear, tyear2: S.tyear2 || S.tyear, tprev: S.tprev || 0, topts: S.topts });
   let pubT = 0;

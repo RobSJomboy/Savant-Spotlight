@@ -10,6 +10,9 @@
 //  carries a player id, a view and its options.
 // ════════════════════════════════════════════════════════════════════════
 const SS = (() => {
+  // bump on every deploy, together with the ?v= on ss.js / ss.css in control.html and display.html.
+  // The control page sends it; an OBS display holding an older copy reloads itself (OBS caches hard).
+  const BUILD = 20261130.3;
   const API = 'https://statsapi.mlb.com/api/v1';
   const SAV = 'https://baseballsavant.mlb.com';
   const HUB_DEFAULT = 'https://jomboy-relay.jomboymedia.workers.dev';
@@ -2131,6 +2134,8 @@ const SS = (() => {
     setInterval(poll, 30000);
   }
 
-  return { SEASON, FIRST_YEAR, SAFE_DEFAULT, ALLJM, CAMS, teamDepth, passanDeals, parsePassan, dealList, fgDepth, FG_BOOKMARKLET, movesFor, moveOf, DB, TEAMS, team, headshot, logo, load, ensure, search, league, leagueRec, cardCount, lines, pitches,
+  // does this copy know the graphic the control page asked for?
+  const hasView = s => { const r = s.mode === 'teams' ? 'team' : (s.role || 'pit'); return !s.view || !!VIEWS[r]?.some(v => v.key === s.view); };
+  return { BUILD, hasView, SEASON, FIRST_YEAR, SAFE_DEFAULT, ALLJM, CAMS, teamDepth, passanDeals, parsePassan, dealList, fgDepth, FG_BOOKMARKLET, movesFor, moveOf, DB, TEAMS, team, headshot, logo, load, ensure, search, league, leagueRec, cardCount, lines, pitches,
     VIEWS, viewOf, cycleInfo, teamLeague, teamName, TEAM_FIRST, QM, logoLight, LOC_FILTER, SPRAY_FILTER, ZONE_METRIC, createStage, pctColor, esc, hubOf, publisher, subscribe };
 })();

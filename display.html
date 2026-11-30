@@ -6,7 +6,7 @@
 <title>Savant Spotlight · Display</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="ss.css">
+<link rel="stylesheet" href="ss.css?v=20261130.3">
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
   #wait { position: fixed; left: 24px; bottom: 20px; font: 600 16px 'Barlow Condensed', sans-serif; color: #5d6e82; letter-spacing: .08em; }
@@ -15,7 +15,7 @@
 <body>
 <div id="app"></div>
 <div id="wait">LOADING…</div>
-<script src="ss.js"></script>
+<script src="ss.js?v=20261130.3"></script>
 <script>
 'use strict';
 // OBS Browser Source: display.html?room=<room>   (1920×1080)
@@ -43,8 +43,21 @@
     stage.render(S);
   };
   // Off air still renders (hidden), so the next player's pitches are already loaded when he goes up.
+  // The control page runs a newer Spotlight than this copy: reload with fresh files (a new ?_v= gets past OBS's
+  // cache and the CDN's). If the new files aren't out yet, try again in a minute instead of looping.
+  let reloading = false;
+  function stale(s) {
+    if (!(s.build > SS.BUILD) || reloading) return;
+    reloading = true;
+    const tried = params.get('_v'), go = v => { params.set('_v', v); location.replace(location.pathname + '?' + params); };
+    if (tried !== String(s.build)) go(s.build);
+    else setTimeout(() => go(s.build + '.' + Date.now()), 60000);
+  }
   function apply(s) {
     if (!s || s.app !== 'ss' || !(s.seq > lastSeq)) return;
+    stale(s);
+    // never stand in a different graphic for one this copy doesn't know (an old copy used to show the first one)
+    if (!SS.hasView(s)) return;
     lastSeq = s.seq;
     S = s;
     draw();
