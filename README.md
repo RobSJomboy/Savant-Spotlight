@@ -138,3 +138,26 @@ seven-column version.
 
 Passan's posts are read straight off the mirror account's repo (`com.atproto.repo.listRecords`,
 about 0.3s); Bluesky's feed API is the fallback, and the last good list is kept in the browser.
+
+## December 2026: lockout photos, FanGraphs FA tracker, today's rosters
+
+**Photos.** MLB replaced every player photo with a home-plate graphic during the lockout. Faces now
+come from `photos.js` (by MLBAM id): ESPN first (`e`: ESPN athlete id, shown as ESPN's square face
+crop; mapped from ESPN's 30 team rosters plus its player search, about five minutes), then
+Baseball-Reference (`p`: headshot path, one page visit per player at robots.txt's 3s crawl-delay)
+for the few ESPN lacks. Anyone in neither gets a plain silhouette. All-JM Team loads this same file
+from the Spotlight Pages site. To go back to MLB's photos, set `MLB_FACES = true` (ss.js and All-JM).
+
+**FanGraphs free agent tracker.** The ⚾ Send to Spotlight bookmarklet now also reads
+fangraphs.com/roster-resource/free-agent-tracker (who signed where, years, dollars). Signing order
+everywhere: MLB official > FanGraphs tracker > Jeff Passan > hand-added (hand-added wins). Player
+headers show the terms ("SIGNED · PADRES · 5 YRS / $110M"); the tracker also marks who's still unsigned.
+
+**Today's roster** (Teams, current season, on by default; "As it played in 2026" turns it off):
+- *Team card*: every club scored on its current roster's 2026 Savant numbers, weighted by FanGraphs
+  playing time, ranked 1–30. Hollow ring = the real 2026 club.
+- *League map*: dashed arrows from each real 2026 club to its current roster.
+- *Roster board*: the 40-man plus signings, minus departures, on 2026 numbers wherever earned.
+- *Team ranks* (new): runs, hits, HR, RBI, SB, BB, SO, AVG/OBP/SLG/OPS; ERA, WHIP, K, BB, H, HR,
+  SV, K/9, from MLB team stats. In today's-roster mode, every man's 2026 line is added up and scaled
+  to the club's real 2026 PA / innings, so a deeper depth chart doesn't win on size.

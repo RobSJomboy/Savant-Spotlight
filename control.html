@@ -6,7 +6,7 @@
 <title>Savant Spotlight · Control</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="ss.css?v=20261130.3">
+<link rel="stylesheet" href="ss.css?v=20261203.1">
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
@@ -156,6 +156,7 @@
         <label class="opt" id="t-luck">Side <select id="luck"><option value="off">Offense</option><option value="pit">Pitching</option></select></label>
         <label class="opt" id="t-qm">Measure <select id="qm"></select></label>
         <label class="opt" id="t-trail">Past-season arrows <select id="trail"><option value="sel">Picked teams</option><option value="all">All 30 teams</option><option value="none">None</option></select></label>
+        <label class="opt" id="t-now">Club <select id="now"><option value="now">Today’s roster (signings in, departures out)</option><option value="y">As it played in 2026</option></select></label>
         <label class="opt" id="t-rost">Show <select id="rost"><option value="both">Hitters + pitchers</option><option value="bat">Hitters</option><option value="pit">Pitchers</option></select></label>
         <span class="help" id="tNoOpts">No options for this graphic.</span>
         <div class="opt deals" id="t-deals">
@@ -203,7 +204,8 @@
   </section>
 </main>
 <div id="loading">LOADING…</div>
-<script src="ss.js?v=20261130.3"></script>
+<script src="photos.js?v=20261203.1"></script>
+<script src="ss.js?v=20261203.1"></script>
 <script>
 'use strict';
 (() => {
@@ -217,7 +219,7 @@
     opts: { side: 'all', loc: 'all', spray: 'all', zm: 'xwoba', stat: 'season' }, compare: false, id2: null, role2: 'pit', year2Used: SS.SEASON, slot: 'A',
     rot: { on: false, secs: 12, years: false, t0: 0 }, cycle: { on: false, secs: 10, t0: 0, views: { pit: null, bat: null } }, lines: true, bg: 'paper', frame: 'cams', adds: [], passan: true, hide: [], fg: true, fgT: 0, safe: Object.assign({}, SS.SAFE_DEFAULT), guides: true,
     pool: { scope: 'all', role: 'pit', team: '', sort: 'pt' },
-    mode: 'players', team: null, team2: null, tslot: 'A', tyear: SS.SEASON, tyear2: 0, tprev: 0, tview: 'tcard', topts: { luck: 'off', qm: 'xwoba', trail: 'sel', rost: 'both' } };
+    mode: 'players', team: null, team2: null, tslot: 'A', tyear: SS.SEASON, tyear2: 0, tprev: 0, tview: 'tcard', topts: { luck: 'off', qm: 'xwoba', trail: 'sel', rost: 'both', now: 'now' } };
   let S;
   try { S = Object.assign({}, DEF, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch { S = Object.assign({}, DEF); }
   S.opts = Object.assign({}, DEF.opts, S.opts); S.rot = Object.assign({}, DEF.rot, S.rot);
@@ -447,11 +449,11 @@
     $('tyear').value = String(S.tyear); $('tyear2').value = String(S.tyear2 || 0); $('tprev').value = String(S.tprev || 0);
     const views = SS.VIEWS.team, v = SS.viewOf('team', S.tview);
     $('views').innerHTML = views.map((x, i) => `<button data-v="${x.key}" class="${x.key === S.tview ? 'act' : ''}"><small>${i + 1}</small>${x.name}</button>`).join('');
-    $('t-luck').hidden = !v.luck; $('t-qm').hidden = !v.qm; $('t-trail').hidden = !(v.trail && S.tprev); $('t-rost').hidden = !v.rost;
-    $('tNoOpts').hidden = !!(v.luck || v.qm || v.rost || v.depth);
+    $('t-luck').hidden = !v.luck; $('t-qm').hidden = !v.qm; $('t-trail').hidden = !(v.trail && (S.tprev || (v.now && S.tyear === SS.SEASON && S.topts.now !== 'y'))); $('t-rost').hidden = !v.rost; $('t-now').hidden = !(v.now && S.tyear === SS.SEASON);
+    $('tNoOpts').hidden = !!(v.luck || v.qm || v.rost || v.depth || (v.now && S.tyear === SS.SEASON));
     $('t-deals').hidden = !v.depth;
     drawDeals(); if (v.depth) { drawPassan(); fgCheck(false); }
-    for (const k of ['luck', 'qm', 'trail', 'rost']) $(k).value = S.topts[k];
+    for (const k of ['luck', 'qm', 'trail', 'rost', 'now']) $(k).value = S.topts[k] || DEF.topts[k];
     document.body.classList.toggle('cycling', S.cycle.on);
     $('cyc').checked = S.cycle.on; $('cycSecs').value = S.cycle.secs;
     const inLoop = S.cycle.views.team || views.map(x => x.key);
@@ -587,7 +589,7 @@
     S.adds = S.adds.filter(a => a.id !== id).concat({ id, name: b.dataset.n, team: S.team });
     $('dealQ').value = ''; $('dealRes').innerHTML = ''; commit();
   };
-  for (const k of ['luck', 'qm', 'trail', 'rost']) $(k).onchange = () => { S.topts[k] = $(k).value; commit(); };
+  for (const k of ['luck', 'qm', 'trail', 'rost', 'now']) $(k).onchange = () => { S.topts[k] = $(k).value; commit(); };
   $('bg').onchange = () => { S.bg = $('bg').value; commit(); };
   $('airBtn').onclick = () => { S.on = !S.on; commit(); };
   for (const [k, id] of [['l', 'safeL'], ['r', 'safeR'], ['t', 'safeT'], ['b', 'safeB']]) $(id).onchange = () => { S.safe[k] = +$(id).value || SS.SAFE_DEFAULT[k]; commit(); };

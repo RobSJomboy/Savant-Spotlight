@@ -356,3 +356,13 @@ html.no-anim *, html.no-anim *::before, html.no-anim *::after { animation: none 
 .yrs.thin th { font-size: 12px; letter-spacing: .04em; }
 .yrs.thin td { font-size: 19px; }
 .yrs.thin .yr { width: 52px; } .yrs.thin .tm { width: 62px; font-size: 13px; letter-spacing: 0; }
+/* roster board: today's roster arrivals */
+.rost .pn2 { gap: 8px; }
+.rost .pn2 span { overflow: hidden; text-overflow: ellipsis; }
+.rost .nb { flex: none; font: 700 11px/1 var(--cond); font-style: normal; letter-spacing: .1em; color: #fff; background: var(--red); padding: 3px 5px 2px; }
+.rost .nw { background: rgba(233,185,73,.22); }
+/* Baseball-Reference headshots are rectangular photos on grey, not MLB cut-outs: crop them to fill the frame */
+.hd .shot img { left: 0; top: 0; bottom: auto; width: 100%; height: 100%; transform: none; object-fit: cover; object-position: 50% 18%; }
+.rost .pn2.stack { flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
+/* ESPN square crops are already face-centred: no offset */
+.hd .shot img[src*="espncdn"] { object-position: 50% 50%; }
