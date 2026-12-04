@@ -12,7 +12,7 @@
 const SS = (() => {
   // bump on every deploy, together with the ?v= on ss.js / ss.css in control.html and display.html.
   // The control page sends it; an OBS display holding an older copy reloads itself (OBS caches hard).
-  const BUILD = 20261203.1;
+  const BUILD = 20261204.1;
   const API = 'https://statsapi.mlb.com/api/v1';
   const SAV = 'https://baseballsavant.mlb.com';
   const HUB_DEFAULT = 'https://jomboy-relay.jomboymedia.workers.dev';
